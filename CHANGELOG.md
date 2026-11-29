@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On macOS, a desktop in `shell` mode drives the screen with `cua` and `desk` inside its sandbox, and the agent sees the screenshots `cua`, `desk` and `web` attach: the sandbox reaches `cua`'s daemon by its resolved socket (`/tmp` is a link to `/private/tmp`), `desk` runs outside it like `web`, and their screenshot folders are ones an `@@attach` line reads from.
 - `Client.local()` runs agents, environments and skills given by name, like `agent="h/web-surfer"` or `"environments": ["h/browser"]`. A local runtime has no catalog, so the client fetches each named spec from the platform of `HAI_API_KEY` (and `HAI_API_BASE_URL`) and sends it inline.
 
 ### Removed

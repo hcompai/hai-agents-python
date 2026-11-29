@@ -246,8 +246,8 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             for guard in protected:
                 _refuse_a_guard_in(self.workspace, guard)
             host = _host_cua(environment)
-            # `web` keeps its daemon's socket in /tmp and reads Chrome's profile, and the sandbox's rules close both.
-            host["outside"] = [*host.get("outside", []), "web"]
+            # `web` and `desk` keep their daemon's socket in /tmp, and `web` reads Chrome's profile: the rules close both.
+            host["outside"] = [*host.get("outside", []), "web", "desk"]
             asked = [
                 f"{does} {', '.join(what)}"
                 for does, what in (("reach", self.allowed_domains), ("write", self.writable_folders))
@@ -298,7 +298,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             environment_variables=environment,
             policy=policy,
             sandbox=sandbox,
-            folders=[_cua({**os.environ, **environment}).state()],
+            folders=_screenshot_folders({**os.environ, **environment}),
         )
 
     async def run(self) -> None:
@@ -540,6 +540,15 @@ def _cua(environment: Mapping[str, str]) -> Config:
     return load(environment)
 
 
+def _screenshot_folders(environment: Mapping[str, str]) -> list[Path]:
+    """Where `cua`, `desk` and `web` save the images they attach."""
+    from desktop_cli.common import SHOTS_DIR as desk_shots
+    from web_cli.common import SHOTS_DIR as web_shots
+
+    cua = _cua(environment)
+    return [cua.state(), cua.shots(), desk_shots, web_shots]
+
+
 def _host_cua(environment: dict[str, str]) -> dict[str, Sequence[str | Path]]:
     """What lets a confined shell drive the screen: `cua` outside the sandbox, or on macOS its daemon's socket."""
     if sys.platform != "darwin":
@@ -552,4 +561,5 @@ def _host_cua(environment: dict[str, str]) -> dict[str, Sequence[str | Path]]:
     cua = _cua(host)
     # With CUA_SOCKET set, a cua command never starts a daemon: one started inside the sandbox cannot see the screen.
     environment["CUA_SOCKET"] = str(cua.socket)
-    return {"writable": [cua.state()], "sockets": [cua.socket]}
+    # macOS's sandbox reaches a socket by its resolved path only, and /tmp is a link to /private/tmp.
+    return {"writable": [cua.state(), cua.shots()], "sockets": [cua.socket.resolve()]}
