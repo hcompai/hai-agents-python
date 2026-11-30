@@ -387,9 +387,11 @@ it and adds it to `~/.config/hai/allowed-commands`, `n` refuses. From code, read
 with `session.approve(call_id)` or `session.deny(call_id, message)`.
 
 Every command runs inside Anthropic's [sandbox-runtime](https://github.com/anthropics/sandbox-runtime) where the
-machine has it: it writes in the workspace, Downloads, Desktop and Documents (on macOS the temporary folders too),
-reaches code hosts, package registries and docs sites, and cannot read your credentials or rewrite its own rules.
-macOS downloads it on the first session; Linux and Windows run commands as you until you install it.
+machine has it. It writes the workspace (on macOS also the temporary folders, Downloads, Desktop and Documents),
+reaches code hosts, package registries and docs sites, and cannot read your credential files; `desk`, `web` and the
+`cua` daemon run outside it, as you. On macOS commands also reach the services on this machine's local ports,
+Chrome's debugging port included. macOS downloads it on the first session; Linux and Windows run commands as you
+until you install it.
 `--no-sandbox`, or `sandbox=False` in `run_session` and `start_session`, turns it off. The
 [guide](https://hub.hcompany.ai/agents-api/your-desktop/shell-mode) covers both.
 

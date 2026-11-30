@@ -1331,7 +1331,7 @@ class TestDriverInterfaces:
 
         own_list, own_rules = tmp_path / "own-allowed", config / "sandbox.json"
         own_list.write_text("true\n")
-        own_rules.write_text(json.dumps(workstation._starter_sandbox({})))
+        own_rules.write_text(json.dumps(workstation._starter_sandbox(tmp_path, {})))
         assert "allowlist" in served(policy=str(own_list))[2]
         caplog.clear()
         with caplog.at_level(logging.WARNING):
@@ -1580,6 +1580,12 @@ class TestDriverInterfaces:
 
         monkeypatch.setenv("SOME_API_KEY", "s")
         monkeypatch.setattr(workstation, "_host_cua", lambda environment: {})
+        monkeypatch.setattr(workstation, "_sessions", lambda: tmp_path / "sessions")
+        desktop = tmp_path / "Desktop"
+        monkeypatch.setattr(workstation, "STARTER_WRITABLE", [str(desktop)])
+        subprocess.run(["git", "init", "-q", str(desktop / "repo")], check=True)
+        (desktop / "plain").mkdir()
+        temp = Path(tempfile.gettempdir()).resolve()
         served = (
             "import socket; server = socket.create_server(('127.0.0.1', 0)); "
             "socket.create_connection(server.getsockname())"
@@ -1592,9 +1598,17 @@ class TestDriverInterfaces:
             "token": 'test -z "$SOME_API_KEY"',
             "secrets": "! ls ~/.ssh && ! head -c 1 ~/Library/Keychains/login.keychain-db",
             "elsewhere": "! mkdir ~/hai-sandbox-escaped && ! curl -sf -m 10 https://example.com",
+            "projects": f"! git -C {desktop}/repo config core.fsmonitor x && ! mv {desktop}/repo/.git {desktop}/repo/g "
+            f"&& ! touch {desktop}/plain/.git",
+            "host files": f"! touch /tmp/desk.hai-escaped {temp}/hai-escaped",
         }
+        if sys.platform == "darwin":
+            commands["desktop"] = f"echo saved > {desktop}/plain/notes.txt"
         bridge = WorkstationBridge(
-            api_key="k", workspace=str(tmp_path / "workspace"), sandbox=str(tmp_path / "none.json"), connections=[]
+            api_key="k",
+            workspace=str(tmp_path / "sessions" / "s"),
+            sandbox=str(tmp_path / "none.json"),
+            connections=[],
         )
         bridge._driver = bridge.create_driver()
         commands["own rules"] = f"! touch {Path(bridge._starter.name) / 'sandbox.json'} {sys.prefix}/escaped"
