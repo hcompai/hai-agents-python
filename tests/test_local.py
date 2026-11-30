@@ -384,6 +384,7 @@ class TestAutoStart:
         started: list = []
         captured: dict = {}
         monkeypatch.setattr("hai_agents_local.sessions.ensure_bridges", lambda bridges: started.extend(bridges) or [])
+        monkeypatch.setattr("hai_agents_local.workstation.WorkstationBridge.preflight", lambda self: None)
         monkeypatch.setattr(SessionsClient, "create_session", lambda self, **kw: captured.update(kw))
         sessions = Client(api_key=API_KEY).sessions
         shell = {"name": "x", "environments": [{"id": "box", "kind": "desktop", "mode": {"type": "shell"}}]}
@@ -911,6 +912,18 @@ class TestMacosPermissionPreflight:
         assert calls["ax_prompts"] == [False]
         assert calls["screen_requests"] == 0
 
+    def test_a_shell_desktop_without_grants_prompts_once_warns_and_starts(self, monkeypatch, tmp_path, caplog):
+        monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.setattr(sys, "platform", "darwin")
+        calls = self._fake_frameworks(monkeypatch, ax=False, screen=False)
+        bridge = WorkstationBridge(api_key="k", workspace=str(tmp_path / "project"), sandbox=False)
+        with caplog.at_level(logging.WARNING):
+            bridge.preflight()
+            bridge.preflight()
+        assert calls["ax_prompts"] == [True] and calls["screen_requests"] == 1
+        assert caplog.text.count("Missing permissions: Accessibility") == 1
+        assert "System Settings > Privacy & Security" in caplog.text
+
     @pytest.mark.asyncio
     @pytest.mark.parametrize("granted", [False, True])
     async def test_async_session_prompts_before_worker_startup(self, monkeypatch, granted):
@@ -1275,7 +1288,7 @@ class TestDriverInterfaces:
         from hai_agents_local import workstation
 
         monkeypatch.setenv("HOME", str(tmp_path))
-        monkeypatch.setattr(workstation, "ensure_macos_input_permissions", lambda prompt: pytest.fail("screen"))
+        monkeypatch.setattr(workstation, "missing_macos_input_permissions", lambda **_: pytest.fail("screen"))
         monkeypatch.setattr(workstation, "_host_cua", lambda environment: pytest.fail("cua daemon"))
         bridge = WorkstationBridge(
             api_key="k",
@@ -1358,7 +1371,7 @@ class TestDriverInterfaces:
             finally:
                 bridge._driver.close()
 
-        monkeypatch.setattr(workstation, "ensure_macos_input_permissions", lambda prompt: None)
+        monkeypatch.setattr(workstation, "missing_macos_input_permissions", lambda **_: [])
         with caplog.at_level(logging.WARNING):
             guards, rules, _ = served()
         assert guards == ["command_approval", "sandbox"]
