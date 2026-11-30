@@ -503,8 +503,8 @@ def _refuse_what_runs_the_session(workspace: Path, programs: Sequence[str]) -> N
 
 def _what_runs_the_session(programs: Sequence[str | None]) -> list[Path]:
     """This Python, what it imports from and `programs`, by every name they go by."""
-    # The first entry is the folder of the script that started this Python, or the current one.
-    imported = [entry for entry in sys.path[1:] if os.path.isabs(entry) and os.path.exists(entry)]
+    # An empty or relative entry imports from the current folder.
+    imported = [os.path.abspath(entry) for entry in sys.path if os.path.exists(entry or os.curdir)]
     paths = [
         Path(path)
         for path in filter(None, [sys.prefix, sys.base_prefix, os.path.dirname(__file__), *imported, *programs])
@@ -642,20 +642,20 @@ def _starter_sandbox(workspace: Path, passed: Mapping[str, str], domains: Sequen
         "credentials": {"envVars": [{"name": name, "mode": "deny"} for name in tokens]},
     }
     if sys.platform == "darwin":
-        filesystem["allowWrite"], filesystem["denyWrite"] = _macos_folders(workspace)
+        filesystem["allowWrite"], filesystem["denyWrite"] = _macos_folders(workspace, passed)
         # `pgrep` lists processes through sysmond.
         network.update(allowLocalBinding=True, allowMachLookup=["com.apple.sysmond"])
         rules.update(allowPty=True, enableWeakerNetworkIsolation=True)
     return rules
 
 
-def _macos_folders(workspace: Path) -> tuple[list[str], list[str]]:
+def _macos_folders(workspace: Path, passed: Mapping[str, str]) -> tuple[list[str], list[str]]:
     """The folders the built-in rules let commands write on macOS, and the parts of them they keep shut."""
     home, tmp, temp = Path.home(), Path("/tmp").resolve(), Path(tempfile.gettempdir()).resolve()
     folders = [(home / name).resolve() for name in STARTER_WRITABLE if (home / name).is_dir()]
     shut = [str(temp / f"{_OWN}*"), *(str(tmp / name) for name in _HOST_TEMP)]
     # A path, unlike a pattern, also keeps the folders on the way to it from being moved aside: here the cua daemon's.
-    shut.append(str(_cua(os.environ).log_path.resolve()))
+    shut.append(str(_cua({**os.environ, **passed}).log_path.resolve()))
     for folder in folders:
         # Editors run what a project's settings say, as the user.
         shut += [str(folder / "**/.vscode"), str(folder / "**/.idea"), *_git_settings(folder, workspace.resolve())]
