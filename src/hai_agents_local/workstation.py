@@ -289,7 +289,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         # A file on Windows only: the bash beside `git`, which is looked up there in the current folder first.
         shell = [bash()] if os.path.dirname(bash()) else []
         programs = [desk, *(shutil.which(cli, path=tools) for cli in ("cua", "web")), *shell]
-        _refuse_what_runs_the_session(self.workspace, programs)
+        _refuse_what_runs_the_session(self.workspace, shell)
         subprocess.run([desk, "aliases"], check=True, capture_output=True)
         logger.info("workstation workspace: %s", self.workspace)
         environment = {
@@ -324,11 +324,15 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             from hai_drivers.code_sandbox.local.sandbox_runtime import SandboxRuntime, launch
 
             settings, config = Path(self.sandbox).expanduser(), credentials_path().parent
+            running = _what_runs_the_session([*programs, *launch(srt)])
+            worked_on = [path for path in running if _holds(self.workspace, path) or _holds(path, self.workspace)]
+            if worked_on:
+                logger.warning("%s holds code that runs outside the sandbox; commands can change it", self.workspace)
             protected = [
                 config,
                 *filter(Path.exists, [SRT_HOME]),
                 *([allowed] if allowed else []),
-                *_what_runs_the_session(self.workspace, [*programs, *launch(srt)]),
+                *(path for path in running if path not in worked_on),
             ]
             for guard in protected:
                 _refuse_a_guard_in(self.workspace, guard)
@@ -487,26 +491,24 @@ def _named(programs: Iterable[str]) -> str:
     return " and ".join(f"`{program}`" for program in sorted(programs))
 
 
-def _refuse_what_runs_the_session(workspace: Path, programs: Sequence[str | None]) -> None:
-    """A workspace holds none of what runs the session outside its guards: a command there could rewrite it."""
-    for program in filter(None, [sys.prefix, sys.base_prefix, __file__, *programs]):
+def _refuse_what_runs_the_session(workspace: Path, programs: Sequence[str]) -> None:
+    """A workspace holds neither the sandbox nor the shell commands run in: a command there could rewrite them."""
+    for program in programs:
         if _holds(workspace, Path(program)):
             raise ValueError(
                 f"{program} runs this session and is inside the workspace {workspace}, where the agent writes: "
-                "work in a folder that does not hold it, or install hai-agents outside this one"
+                "work in a folder that does not hold it"
             )
 
 
-def _what_runs_the_session(workspace: Path, programs: Sequence[str | None]) -> list[Path]:
-    """This Python, what it imports from and `programs`, by every name they go by: no command may rewrite them."""
-    # The first entry is the folder of the script that started this Python, or the current one. One that holds the
-    # workspace would shut it too.
-    imported = [
-        entry
-        for entry in sys.path[1:]
-        if os.path.isabs(entry) and os.path.exists(entry) and not _holds(Path(entry), workspace)
+def _what_runs_the_session(programs: Sequence[str | None]) -> list[Path]:
+    """This Python, what it imports from and `programs`, by every name they go by."""
+    # The first entry is the folder of the script that started this Python, or the current one.
+    imported = [entry for entry in sys.path[1:] if os.path.isabs(entry) and os.path.exists(entry)]
+    paths = [
+        Path(path)
+        for path in filter(None, [sys.prefix, sys.base_prefix, os.path.dirname(__file__), *imported, *programs])
     ]
-    paths = [Path(path) for path in filter(None, [sys.prefix, sys.base_prefix, *imported, *programs])]
     return list(dict.fromkeys([*paths, *(path.resolve() for path in paths)]))
 
 

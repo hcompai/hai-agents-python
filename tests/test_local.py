@@ -1370,15 +1370,36 @@ class TestDriverInterfaces:
         with pytest.raises(ValueError, match=f"{name} is not read"):
             WorkstationBridge(api_key="k")
 
+    @pytest.mark.skipif(os.name == "nt", reason="the stand-in srt is a shell script")
+    def test_a_checkout_of_code_the_session_runs_stays_writable_with_a_warning(self, tmp_path, monkeypatch, caplog):
+        pytest.importorskip("hai_drivers.code_sandbox.local.sandbox_runtime")
+        from hai_agents_local import workstation
+
+        monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+        monkeypatch.setattr(workstation, "_host_cua", lambda environment: {})
+        monkeypatch.setattr(workstation, "ensure_macos_input_permissions", lambda prompt: None)
+        srt = tmp_path / "bin" / "srt"
+        srt.parent.mkdir()
+        srt.write_text('#!/bin/sh\nSRT_SETTINGS="$2" exec bash -c "$4"\n')
+        srt.chmod(0o755)
+        monkeypatch.setenv("PATH", os.pathsep.join([str(srt.parent), os.defpath]))
+        checkout, installed = tmp_path / "checkout", tmp_path / "installed"
+        for folder in (checkout / "src", installed):
+            folder.mkdir(parents=True)
+        monkeypatch.setattr(sys, "path", [*sys.path, str(checkout / "src"), str(installed)])
+        bridge = WorkstationBridge(api_key="k", workspace=str(checkout), sandbox=str(tmp_path / "none.json"))
+        with caplog.at_level(logging.WARNING), bridge.create_driver() as driver:
+            rules = json.loads(Path(driver.execute('echo "$SRT_SETTINGS"').stdout.strip()).read_text())
+        assert f"{checkout} holds code that runs outside the sandbox; commands can change it" in caplog.text
+        assert str(checkout.resolve()) in rules["filesystem"]["allowWrite"]
+        assert str(installed) in rules["filesystem"]["denyWrite"]
+        assert str(checkout / "src") not in rules["filesystem"]["denyWrite"]
+
     @pytest.mark.skipif(os.name == "nt", reason="a link needs a privilege there")
-    def test_a_workspace_that_holds_what_runs_the_session_is_refused_before_anything_runs(self, tmp_path, monkeypatch):
+    def test_a_workspace_that_holds_the_sandbox_is_refused_before_anything_runs(self, tmp_path, monkeypatch):
         monkeypatch.setattr(subprocess, "run", lambda *_, **__: pytest.fail("ran a program the agent could rewrite"))
         refused = pytest.raises(ValueError, match="runs this session and is in")
-        project = Path(sys.prefix).parent
-        # The second spelling opens the same folder on a disk that ignores letter case.
-        for spelled in filter(os.path.exists, [str(project), str(project).swapcase()]):
-            with refused:
-                WorkstationBridge(api_key="k", workspace=spelled).create_driver()
         srt = tmp_path / "project" / "node_modules" / ".bin" / "srt"
         srt.parent.mkdir(parents=True)
         srt.write_text("#!/bin/sh\n")
