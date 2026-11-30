@@ -1295,7 +1295,7 @@ class TestDriverInterfaces:
         monkeypatch.setattr(workstation.sysconfig, "get_path", lambda name: str(tools))
         monkeypatch.setattr(desktop_cli.common, "SHOTS_DIR", shots)
         monkeypatch.setattr(web_cli.common, "SHOTS_DIR", shots)
-        bridge = WorkstationBridge(api_key="k", workspace=str(workspace), sandbox=False)
+        bridge, joined = (WorkstationBridge(api_key="k", workspace=str(workspace), sandbox=False) for _ in range(2))
         bridge._driver = bridge.create_driver()
         scratch = workstation._cua({"CUA_SESSION": bridge.session_id}).state()
         try:
@@ -1303,13 +1303,17 @@ class TestDriverInterfaces:
             assert bridge._dispatch("execute", {"command": command})[1] is None
         finally:
             bridge._driver.close()
+        joined._driver = joined.create_driver()
+        joined._driver.close()
         bridge.teardown()
 
-        assert sorted((helpers / "stopped").read_text().split()) == ["cua", "desk"]
-        assert (helpers / "web").read_text() == "111"
+        assert not (helpers / "stopped").exists()
         assert (helpers / "ended").read_text().split() == [bridge.session_id]
         assert not scratch.exists() and not (shots / "0002.png").exists()
         assert (shots / "0001.png").exists() and (workspace / "report.txt").exists()
+        joined.teardown()
+        assert sorted((helpers / "stopped").read_text().split()) == ["cua", "desk"]
+        assert (helpers / "web").read_text() == "111"
 
     def test_workstation_starts_a_missing_allowlist_with_cua_and_keeps_an_existing_one(self, tmp_path):
         pytest.importorskip("hai_drivers.code_sandbox.local.allowlist")

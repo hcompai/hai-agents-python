@@ -12,6 +12,7 @@ import time
 from .killswitch import STOP_PATH
 
 LOCK_PATH = STOP_PATH.parent / "desktop.lock"
+SESSIONS_PATH = STOP_PATH.parent / "sessions"
 # Covers a previous agent process that is still shutting down.
 CLAIM_GRACE_S = 10.0
 CLAIM_POLL_S = 0.1
@@ -103,3 +104,41 @@ class DesktopClaim:
         if self._held:
             self._held = False
             _release_for_process()
+
+
+class SessionLease:
+    """A live local session's mark on this machine, which frees with its process should it never release it."""
+
+    def __init__(self, session_id: str) -> None:
+        SESSIONS_PATH.mkdir(parents=True, exist_ok=True)
+        self.path = SESSIONS_PATH / f"{session_id}.lock"
+        self._fd: int | None = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
+        _try_lock(self._fd)
+
+    def alone(self) -> bool:
+        """Whether no other local session on this machine is live; clears the marks of ended ones."""
+        alone = True
+        for path in SESSIONS_PATH.glob("*.lock"):
+            if path == self.path:
+                continue
+            try:
+                fd = os.open(path, os.O_RDWR)
+            except OSError:
+                continue
+            if _try_lock(fd):
+                _unlock(fd)
+                os.close(fd)
+                with contextlib.suppress(OSError):
+                    path.unlink()
+            else:
+                os.close(fd)
+                alone = False
+        return alone
+
+    def release(self) -> None:
+        if self._fd is not None:
+            _unlock(self._fd)
+            os.close(self._fd)
+            self._fd = None
+            with contextlib.suppress(OSError):
+                self.path.unlink()

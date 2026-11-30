@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -19,6 +20,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from hai_agents.client import credentials_path
 
+from . import desktop_lock
 from .bridge import LocalBridge, TokenSource
 from .config import machine_allowlist, refuse_unread_settings, shell_sandbox
 from .connections import Connection, connections_path, load_connections
@@ -225,7 +227,11 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         host = {**os.environ, **environment}
         programs = {name: shutil.which(name, path=tools) for name in HELPERS if not self.only or name in self.only}
         self._helpers = _Helpers(
-            {name: program for name, program in programs.items() if program}, host, _cua(host).state(), _shared_shots()
+            self.session_id,
+            {name: program for name, program in programs.items() if program},
+            host,
+            _cua(host).state(),
+            _shared_shots(),
         )
         resolver = self._serve_connections(environment)
         policy: CommandPolicy | None = None
@@ -578,16 +584,23 @@ def _shared_shots() -> list[Path]:
 class _Helpers:
     """The `cua`, `web` and `desk` daemons and images a session leaves on this machine, stopped and removed at its end.
 
-    The daemons serve every session of this user, so one is stopped only when it did not answer as the session began.
+    The daemons serve every session of this user: the last live session stops those that sessions started.
     """
 
     def __init__(
-        self, programs: Mapping[str, str], environment: Mapping[str, str], scratch: Path, shared: Iterable[Path]
+        self,
+        session_id: str,
+        programs: Mapping[str, str],
+        environment: Mapping[str, str],
+        scratch: Path,
+        shared: Iterable[Path],
     ) -> None:
         self.programs, self.environment, self.scratch = dict(programs), dict(environment), scratch
         self.shared = {folder.resolve() for folder in shared}
         self.shots: set[Path] = set()
-        self.found = dict(zip(self.programs, map(_pid, _outputs(self._command("daemon")))))
+        self.lease = desktop_lock.SessionLease(session_id)
+        found = dict(zip(self.programs, map(_pid, _outputs(self._command("daemon")))))
+        self.found = _before_sessions(found, first=self.lease.alone())
 
     def _command(self, *argv: str) -> list[tuple[list[str], Mapping[str, str]]]:
         return [([program, *argv], self.environment) for program in self.programs.values()]
@@ -601,17 +614,35 @@ class _Helpers:
                     self.shots.add(path)
 
     def stop(self) -> None:
-        # With CUA_SOCKET set, `cua end` neither starts nor replaces a daemon.
-        socket = {"CUA_SOCKET": str(_cua(self.environment).socket)}
-        end = [([self.programs["cua"], "end"], {**self.environment, **socket})] if "cua" in self.programs else []
-        now = dict(zip(self.programs, map(_pid, _outputs([*self._command("daemon"), *end]))))
-        started = [name for name in self.programs if _started(self.found[name], now[name])]
-        _outputs([([self.programs[name], "daemon", "stop"], self.environment) for name in started])
-        if started:
-            logger.info("stopped the %s daemons this session started", ", ".join(started))
-        shutil.rmtree(self.scratch, ignore_errors=True)
-        for shot in self.shots:
-            shot.unlink(missing_ok=True)
+        try:
+            # With CUA_SOCKET set, `cua end` neither starts nor replaces a daemon.
+            socket = {"CUA_SOCKET": str(_cua(self.environment).socket)}
+            end = [([self.programs["cua"], "end"], {**self.environment, **socket})] if "cua" in self.programs else []
+            now = dict(zip(self.programs, map(_pid, _outputs([*self._command("daemon"), *end]))))
+            alone = self.lease.alone()
+            started = [name for name in self.programs if alone and _started(self.found.get(name), now[name])]
+            _outputs([([self.programs[name], "daemon", "stop"], self.environment) for name in started])
+            if started:
+                logger.info("stopped the %s daemons local sessions started", ", ".join(started))
+            shutil.rmtree(self.scratch, ignore_errors=True)
+            for shot in self.shots:
+                shot.unlink(missing_ok=True)
+        finally:
+            self.lease.release()
+
+
+def _before_sessions(found: dict[str, str | None], first: bool) -> dict[str, str | None]:
+    """The daemons that answered before the live sessions began: the user's own, which no session stops."""
+    record = desktop_lock.SESSIONS_PATH / "daemons.json"
+    if not first:
+        with contextlib.suppress(OSError, ValueError):
+            if isinstance(before := json.loads(record.read_text(encoding="utf-8")), dict):
+                return {**found, **before}
+    with contextlib.suppress(OSError):
+        written = record.with_name(f"{record.name}.{os.getpid()}")
+        written.write_text(json.dumps(found), encoding="utf-8")
+        os.replace(written, record)
+    return found
 
 
 def _outputs(commands: Sequence[tuple[Sequence[str], Mapping[str, str]]]) -> list[str]:
