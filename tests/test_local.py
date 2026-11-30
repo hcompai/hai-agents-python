@@ -1534,12 +1534,15 @@ class TestDriverInterfaces:
         monkeypatch.setenv("PATH", os.pathsep.join([str(srt.parent), os.defpath]))
         monkeypatch.setattr(workstation, "shell_sandbox", shell_sandbox)
         monkeypatch.setattr(workstation, "_host_cua", lambda environment: {})
-        with WorkstationBridge(api_key="k", workspace=str(tmp_path / "workspace")).create_driver() as driver:
+        bridge = WorkstationBridge(api_key="k", workspace=str(tmp_path / "workspace"))
+        with bridge.create_driver() as driver:
             assert driver.execute("web --version && web --help").success
             assert driver.execute("web --version | cat").success
             assert driver.execute("desk --help").success
+            assert driver.execute("click --help").stdout.startswith("usage: desk click")
         ran = confined.read_text()
-        assert "web --version | cat" in ran and "web --help" not in ran and "desk --help" not in ran
+        assert "web --version | cat" in ran
+        assert not any(outside in ran for outside in ("web --help", "desk --help", "click --help"))
 
     @pytest.mark.skipif(os.name == "nt", reason="the stand-in srt is a shell script")
     def test_a_screenshot_cua_desk_or_web_saves_reaches_the_agent(self, tmp_path, monkeypatch):

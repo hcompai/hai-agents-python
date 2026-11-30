@@ -248,7 +248,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
                 _refuse_a_guard_in(self.workspace, guard)
             host = _host_cua(environment)
             # `web` and `desk` keep their daemon's socket in /tmp, and `web` reads Chrome's profile: the rules close both.
-            host["outside"] = [*host.get("outside", []), "web", "desk"]
+            host["outside"] = [*host.get("outside", []), "web", "desk", *_desk_aliases()]
             asked = [
                 f"{does} {', '.join(what)}"
                 for does, what in (("reach", self.allowed_domains), ("write", self.writable_folders))
@@ -307,6 +307,10 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             await super().run()
         finally:
             await asyncio.to_thread(self._stop_connections)
+            for folder in (self._tools, self._starter):
+                if folder is not None:
+                    folder.cleanup()
+            self._tools = self._starter = None
 
     def _serve_connections(self, environment: dict[str, str]) -> Resolver | None:
         """Serve this machine's MCP servers to the shell's `mcporter`; None where it has none."""
@@ -331,12 +335,9 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
 
     def _shell_programs(self, desk: str, **programs: str | None) -> Path:
         """The folder of what this session adds to the shell's PATH: `desk`, its aliases, and the found `programs`."""
-        from desktop_cli.cli.main import COMMANDS, DESK_ONLY
-
         self._tools = tempfile.TemporaryDirectory(prefix="hai-bin-", dir=_private_temp(self.workspace))
         folder = Path(self._tools.name).resolve()
-        links = {**dict.fromkeys(COMMANDS.keys() - DESK_ONLY, desk), "desk": desk, **programs}
-        for name, program in links.items():
+        for name, program in {"desk": desk, **programs}.items():
             if program is None:
                 continue
             link = folder / (name + Path(program).suffix)
@@ -345,6 +346,10 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
                 shutil.copy2(program, link)
             else:
                 link.symlink_to(program)
+        # Copies: `desk` reads its command from its file's name, and the sandbox runs a program outside by the file a
+        # link leads to.
+        for alias in _desk_aliases():
+            shutil.copy2(desk, folder / (alias + Path(desk).suffix))
         return folder
 
     def _starter_settings(self, config: Path, rules: Mapping[str, Any]) -> Path:
@@ -557,6 +562,13 @@ def _cua(environment: Mapping[str, str]) -> Config:
     except ImportError as exc:
         raise ImportError(INSTALL_HINT) from exc
     return load(environment)
+
+
+def _desk_aliases() -> list[str]:
+    """The `desk` commands the shell also runs by their own name, as `click`."""
+    from desktop_cli.cli.main import COMMANDS, DESK_ONLY
+
+    return sorted(COMMANDS.keys() - DESK_ONLY)
 
 
 def _screenshot_folders(environment: Mapping[str, str]) -> list[Path]:
