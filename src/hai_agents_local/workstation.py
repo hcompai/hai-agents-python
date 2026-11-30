@@ -1,8 +1,9 @@
-"""Shell desktop bridge: the agent's shell runs on this machine and drives it through the desk, cua and web CLIs."""
+"""Shell desktop bridge: the agent's shell runs here and drives this machine with the desk, cua, web and holotab CLIs."""
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -12,7 +13,7 @@ import subprocess
 import sys
 import sysconfig
 import tempfile
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -21,7 +22,7 @@ from hai_agents.client import credentials_path
 from .bridge import LocalBridge, TokenSource
 from .config import machine_allowlist, refuse_unread_settings, shell_sandbox
 from .connections import Connection, connections_path, load_connections
-from .desktop import ensure_macos_input_permissions
+from .desktop import macos_grant_hint, missing_macos_input_permissions
 from .mcporter import shell_tools
 from .resolver import Resolver
 from .runtime.install import install_pinned
@@ -164,6 +165,9 @@ _OWN = "hai-"
 # What `desk`, `web` and the `cua` daemon write in /tmp, as the user and outside the sandbox: a link planted there would
 # have them write elsewhere.
 _HOST_TEMP = ["screenshots", "desk.*", "desk-*", "web.*", "web-*", "cua-cli-*/*.*"]
+# Fits in a stop's join (manager.STOP_JOIN_TIMEOUT_S) beside the interrupted command's answer.
+HELPER_TIMEOUT_S = 5.0
+_ATTACHED = re.compile(r"^@@attach[ \t]+(.+?)[ \t]*$", re.MULTILINE)
 
 
 def _workspace(session_id: str) -> Path:
@@ -263,16 +267,26 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         self._sandbox_asked = bool(sandbox or require_sandbox)
         self.allowed_domains, self.writable_folders = list(allowed_domains), list(writable_folders)
         self._starter: tempfile.TemporaryDirectory[str] | None = None
+        self._tools: tempfile.TemporaryDirectory[str] | None = None
         self._mcporter: tempfile.TemporaryDirectory[str] | None = None
         self._resolver: Resolver | None = None
+        self._srt: str | None = None
+        self._grants_checked = False
+        self._helpers: _Helpers | None = None
         self.connections = list(connections) if connections is not None else [] if self.only else load_connections()
         """This machine's MCP servers, served to the shell and named in the session request."""
 
     def preflight(self) -> None:
         _keep_off_path(self.workspace, ["srt"] if self.sandbox else [])
         self._sandbox_runtime()
-        if sys.platform == "darwin" and not self.only:
-            ensure_macos_input_permissions(prompt=True)
+        if sys.platform == "darwin" and not self.only and not self._grants_checked:
+            missing = missing_macos_input_permissions(prompt=True, install_hint=INSTALL_HINT)
+            self._grants_checked = True
+            if missing:
+                logger.warning(
+                    "macOS blocks `cua` from seeing and driving this screen; shell commands still run. %s",
+                    macos_grant_hint(missing),
+                )
 
     def create_driver(self) -> ManagedCodeSandboxInterface:
         try:
@@ -285,21 +299,31 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         desk = shutil.which("desk", path=os.pathsep.join([sysconfig.get_path("scripts"), path]))
         if desk is None:
             raise ImportError(INSTALL_HINT)
-        tools = os.pathsep.join([os.path.dirname(desk), path])
+        beside = os.pathsep.join([os.path.dirname(desk), path])
+        cua, web, rg, holotab = (shutil.which(cli, path=beside) for cli in ("cua", "web", "rg", "holotab"))
         # A file on Windows only: the bash beside `git`, which is looked up there in the current folder first.
         shell = [bash()] if os.path.dirname(bash()) else []
-        programs = [desk, *(shutil.which(cli, path=tools) for cli in ("cua", "web")), *shell]
+        programs = [desk, cua, web, holotab, *shell]
         _refuse_what_runs_the_session(self.workspace, shell)
-        subprocess.run([desk, "aliases"], check=True, capture_output=True)
+        tools = self._shell_programs(desk=desk, cua=cua, web=web, rg=rg, holotab=holotab)
         logger.info("workstation workspace: %s", self.workspace)
         environment = {
+            # The agent has no terminal: an editor or a pager would wait for it until the command times out.
+            "GIT_EDITOR": "true",
+            "GIT_SEQUENCE_EDITOR": "true",
+            "GIT_PAGER": "cat",
+            "PAGER": "cat",
             **self.environment_variables,
             "COORDINATE_SYSTEM": "0-1000",
             "CUA_CURSOR": os.environ.get("CUA_CURSOR", "off"),
             "CUA_SESSION": self.session_id,
             "WEB_SESSION": self.session_id,
-            "PATH": tools,
+            "PATH": os.pathsep.join([str(tools), path]),
         }
+        host = {**os.environ, **environment}
+        # Its real path, read before any command runs: teardown runs it unconfined.
+        ends = os.path.realpath(cua) if cua and (not self.only or "cua" in self.only) else None
+        self._helpers = _Helpers(ends, host, _cua(host).state(), _shared_shots())
         resolver = self._serve_connections(environment)
         policy: CommandPolicy | None = None
         allowed: Path | None = None
@@ -330,6 +354,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
                 logger.warning("%s holds code that runs outside the sandbox; commands can change it", self.workspace)
             protected = [
                 config,
+                tools,
                 *filter(Path.exists, [SRT_HOME]),
                 *([allowed] if allowed else []),
                 *(path for path in running if path not in worked_on),
@@ -338,7 +363,14 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
                 _refuse_a_guard_in(self.workspace, guard)
             host = _host_cua(environment)
             # `web` and `desk` keep their daemon's socket in /tmp, and `web` reads Chrome's profile: the rules close both.
-            host["outside"] = [*host.get("outside", []), "web", "desk"]
+            # `holotab` keeps its daemon under ~/.hai/holotab and registers its host in Chrome's profile.
+            host["outside"] = [
+                *host.get("outside", []),
+                "web",
+                "desk",
+                *_desk_aliases(),
+                *(["holotab"] if holotab else []),
+            ]
             asked = [
                 f"{does} {', '.join(what)}"
                 for does, what in (("reach", self.allowed_domains), ("write", self.writable_folders))
@@ -392,11 +424,20 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             folders=_screenshot_folders({**os.environ, **environment}),
         )
 
-    async def run(self) -> None:
+    def teardown(self) -> None:
+        helpers, self._helpers = self._helpers, None
         try:
-            await super().run()
+            if helpers is not None:
+                helpers.stop()
         finally:
-            await asyncio.to_thread(self._stop_connections)
+            self._stop_connections()
+            for folder in (self._tools, self._starter):
+                if folder is not None:
+                    folder.cleanup()
+            self._tools = self._starter = None
+        if self.workspace == Path.home() / "hai" / self.session_id and any(self.workspace.glob("*")):
+            # A warning, so that it shows where nothing sets logging up: `holo`, `holo mcp`, a script.
+            logger.warning("the agent's files stay in %s", self.workspace)
 
     def _serve_connections(self, environment: dict[str, str]) -> Resolver | None:
         """Serve this machine's MCP servers to the shell's `mcporter`; None where it has none."""
@@ -419,6 +460,25 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         if folder is not None:
             folder.cleanup()
 
+    def _shell_programs(self, desk: str, **programs: str | None) -> Path:
+        """The folder of what this session adds to the shell's PATH: `desk`, its aliases, and the found `programs`."""
+        self._tools = tempfile.TemporaryDirectory(prefix=f"{_OWN}bin-", dir=_private_temp(self.workspace))
+        folder = Path(self._tools.name).resolve()
+        for name, program in {"desk": desk, **programs}.items():
+            if program is None:
+                continue
+            link = folder / (name + Path(program).suffix)
+            if sys.platform == "win32":
+                # A link needs a privilege there; a console script is a launcher that runs from any folder.
+                shutil.copy2(program, link)
+            else:
+                link.symlink_to(program)
+        # Copies: `desk` reads its command from its file's name, and the sandbox runs a program outside by the file a
+        # link leads to.
+        for alias in _desk_aliases():
+            shutil.copy2(desk, folder / (alias + Path(desk).suffix))
+        return folder
+
     def _starter_settings(self, config: Path, rules: Mapping[str, Any]) -> Path:
         self._starter = tempfile.TemporaryDirectory(prefix=f"{_OWN}sandbox-", dir=_private_temp(self.workspace))
         settings = Path(self._starter.name) / "sandbox.json"
@@ -432,7 +492,8 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
                 raise RuntimeError("The agent requires the sandbox, and this session turns it off.")
             return None
         try:
-            return _sandbox_runtime(self.workspace)
+            self._srt = self._srt or _sandbox_runtime(self.workspace)
+            return self._srt
         except RuntimeError:
             if self._sandbox_asked or Path(self.sandbox).expanduser().exists():
                 raise
@@ -456,7 +517,10 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
 
             # Exit 126 as a shell answers a program it cannot run: an error would end the session's startup probe.
             return serialize_result(ShellResult(stderr=refused, exit_code=126, execution_time=0.0)), None
-        return super()._dispatch(name, args)
+        result, error = super()._dispatch(name, args)
+        if (helpers := self._helpers) is not None:
+            helpers.saw(result)
+        return result, error
 
     def _is_expected(self, exc: Exception) -> bool:
         from hai_drivers.code_sandbox.interface import CodeSandboxRequestError
@@ -726,13 +790,74 @@ def _cua(environment: Mapping[str, str]) -> Config:
     return load(environment)
 
 
+def _desk_aliases() -> list[str]:
+    """The `desk` commands the shell also runs by their own name, as `click`."""
+    from desktop_cli.cli.main import COMMANDS, DESK_ONLY
+
+    return sorted(COMMANDS.keys() - DESK_ONLY)
+
+
 def _screenshot_folders(environment: Mapping[str, str]) -> list[Path]:
-    """Where `cua`, `desk` and `web` save the images they attach."""
+    """Where `cua`, `desk`, `web` and `holotab` save the images they attach."""
+    cua = _cua(environment)
+    return [cua.state(), cua.shots(), *_shared_shots()]
+
+
+def _shared_shots() -> list[Path]:
+    """Where `desk`, `web` and `holotab` save their images, one folder for every session on this machine."""
     from desktop_cli.common import SHOTS_DIR as desk_shots
+    from hai_drivers.web.holotab.commands import SHOTS_FOLDER as holotab_shots
+    from hai_drivers.web.holotab.wire import holotab_dir
     from web_cli.common import SHOTS_DIR as web_shots
 
-    cua = _cua(environment)
-    return [cua.state(), cua.shots(), desk_shots, web_shots]
+    return [desk_shots, web_shots, holotab_dir() / holotab_shots]
+
+
+class _Helpers:
+    """What a session leaves on this machine beside its workspace, removed at its end: its `cua` session and images.
+
+    The `cua`, `desk` and `web` daemons serve every session of this user, so they stay; `desk` and `web` exit when idle.
+    """
+
+    def __init__(self, cua: str | None, environment: Mapping[str, str], scratch: Path, shared: Iterable[Path]) -> None:
+        self.cua, self.environment, self.scratch = cua, dict(environment), scratch
+        self.shared = {folder.resolve() for folder in shared}
+        self.shots: set[Path] = set()
+
+    def saw(self, result: Json) -> None:
+        """Note the images ``result`` attaches from the shared folders."""
+        for text in _texts(result):
+            for printed in _ATTACHED.findall(text):
+                path = Path(printed)
+                if path.is_absolute() and path.parent.resolve() in self.shared:
+                    self.shots.add(path)
+
+    def stop(self) -> None:
+        if self.cua is not None:
+            # With CUA_SOCKET set, `cua end` neither starts nor replaces a daemon.
+            socket = {"CUA_SOCKET": str(_cua(self.environment).socket)}
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                subprocess.run(
+                    [self.cua, "end"],
+                    env={**self.environment, **socket},
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    timeout=HELPER_TIMEOUT_S,
+                )
+        shutil.rmtree(self.scratch, ignore_errors=True)
+        for shot in self.shots:
+            shot.unlink(missing_ok=True)
+
+
+def _texts(value: Json) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _texts(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _texts(item)
 
 
 def _host_cua(environment: dict[str, str]) -> dict[str, Sequence[str | Path]]:

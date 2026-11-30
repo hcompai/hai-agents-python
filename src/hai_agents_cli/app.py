@@ -716,8 +716,9 @@ class _Conversation:
             agent = self.cloud.agents.get_agent(name, revision=revision, resolve=self.local)
             spec = agent.model_dump(mode="json", exclude_none=True)
             params["overrides"] = {**holo_dir.overrides(spec), **self.overrides}
+        start = self.client.sessions._prepare_session(**params)
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-            created = pool.submit(self.client.sessions.create_session, **params)
+            created = pool.submit(start)
             try:
                 return created.result()
             except KeyboardInterrupt:
@@ -1649,7 +1650,11 @@ def connections_list(
         {
             "name": name,
             "target": spec.get("url") or " ".join([spec.get("command", ""), *spec.get("args", [])]),
-            **({"description": text} if (text := " ".join(str(spec["description"]).split()) if spec.get("description") else "") else {}),
+            **(
+                {"description": text}
+                if (text := " ".join(str(spec["description"]).split()) if spec.get("description") else "")
+                else {}
+            ),
             **({"tools": reached[name]} if isinstance(reached.get(name), list) else {}),
             **({"error": str(reached[name])} if isinstance(reached.get(name), BaseException) else {}),
         }
@@ -1906,8 +1911,28 @@ def route(argv: list[str], commands: set[str], interactive: bool) -> list[str]:
 
 
 def main() -> None:
+    _exit_on_signals()
     commands = set(typer.main.get_command(app).commands)  # type: ignore[attr-defined]
     app(args=route(sys.argv[1:], commands, _interactive()), prog_name="holo")
+
+
+def _exit_on_signals() -> None:
+    """A kill or a closed terminal exits as `holo` does at its end: local sessions are cancelled, their helpers stopped."""
+    import signal
+
+    numbers = [number for name in ("SIGTERM", "SIGHUP") if (number := getattr(signal, name, None)) is not None]
+
+    def exit_(number: int, _frame: object) -> NoReturn:
+        # A second signal would cut short the stop the first one starts.
+        for each in numbers:
+            signal.signal(each, signal.SIG_IGN)
+        # Not KeyboardInterrupt: the chat answers that by cancelling the turn and staying open.
+        raise SystemExit(128 + number)
+
+    for number in numbers:
+        # `nohup` ignores SIGHUP, and a host may ignore either: those stay as they are.
+        if signal.getsignal(number) is signal.SIG_DFL:
+            signal.signal(number, exit_)
 
 
 def _state(ctx: typer.Context) -> AppState:
