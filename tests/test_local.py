@@ -292,6 +292,10 @@ def _registry(monkeypatch, agents: dict | None = None, environments: dict | None
 
 
 class TestAutoStart:
+    @pytest.fixture(autouse=True)
+    def _workspace_outside_the_sdk(self, monkeypatch, tmp_path):
+        monkeypatch.chdir(tmp_path)
+
     def test_create_session_starts_bridges_and_stamps_matching_session_ids(self, monkeypatch):
         monkeypatch.setattr("hai_agents.client._LocalRuntimeAccess.auto_bridges", True)
         started: list = []
