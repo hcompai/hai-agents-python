@@ -966,6 +966,15 @@ class TestBridgeProtocol:
         result, error = _bridge(FakeDriver())._dispatch("boom", {})
         assert result is None and "kaboom" in error
 
+    def test_silent_driver_exception_is_named(self):
+        driver = FakeDriver()
+
+        def silent() -> None:
+            raise TimeoutError()
+
+        driver.boom = silent
+        assert _bridge(driver)._dispatch("boom", {}) == (None, "TimeoutError")
+
     def test_var_positional_args_are_splatted(self):
         result, error = _bridge(FakeDriver())._dispatch(
             "execute_script", {"script": "return 1;", "args": [1, "two"], "n_unsafe_attempts": 3}

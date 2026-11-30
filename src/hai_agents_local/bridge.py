@@ -350,8 +350,8 @@ class LocalBridge(ABC, Generic[DriverT]):
             return None, f"command {name!r} is not supported by this driver"
         except Exception as exc:
             level = logging.INFO if self._is_expected(exc) else logging.WARNING
-            logger.log(level, "command %s raised: %s", name, exc)
-            return None, str(exc)
+            logger.log(level, "command %s raised: %s", name, _reason(exc))
+            return None, _reason(exc)
         try:
             return serialize_result(result), None
         except Exception as exc:
@@ -417,5 +417,5 @@ class LocalBridge(ABC, Generic[DriverT]):
 
 
 def _reason(exc: Exception) -> str:
-    """What a log line says of `exc`: its message, else its type, as httpx timeouts and resets carry none."""
+    """What we say of `exc`: its message, else its type, as httpx timeouts and resets carry none."""
     return str(exc) or type(exc).__name__
