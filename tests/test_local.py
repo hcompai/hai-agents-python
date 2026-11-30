@@ -1749,8 +1749,8 @@ class TestDriverInterfaces:
             "projects": " && ".join(
                 f"! git -C {repo} config core.fsmonitor x && ! mv {repo}/.git {repo}/g" for repo in repos
             )
-            + f" && ! touch {documents}/plain/.git {desktop}/hai/.git",
-            "host files": f"! touch /tmp/desk.hai-escaped {temp}/hai-escaped",
+            + f" && ! touch {documents}/plain/.git && ! touch {desktop}/hai/.git",
+            "host files": f"! touch /tmp/desk.hai-escaped && ! touch {temp}/hai-escaped",
         }
         if sys.platform == "darwin":
             commands["documents"] = f"echo saved > {documents}/plain/notes.txt"
@@ -1761,7 +1761,7 @@ class TestDriverInterfaces:
             connections=[],
         )
         bridge._driver = bridge.create_driver()
-        commands["own rules"] = f"! touch {Path(bridge._starter.name) / 'sandbox.json'} {sys.prefix}/escaped"
+        commands["own rules"] = f"! touch {Path(bridge._starter.name) / 'sandbox.json'} && ! touch {sys.prefix}/escaped"
         try:
             failed = {
                 name: result or error
@@ -1794,9 +1794,12 @@ class TestDriverInterfaces:
             subprocess.run(["git", "init", "-q", str(repo)], check=True)
             subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "first"], check=True)
             subprocess.run([*git, "worktree", "add", "-q", str(worktree)], check=True)
+            module = repo / ".git" / "modules" / "lib"
+            module.mkdir(parents=True)
+            (module / "config").write_text("")
             commands = {
                 "commit": "touch a && git add a && git -c user.name=a -c user.email=a@b.c commit -qm second",
-                "settings": f"! git config core.fsmonitor x && ! touch {repo}/.git/hooks/pre-commit",
+                "settings": f"! git config core.fsmonitor x && ! touch {repo}/.git/hooks/pre-commit && ! touch {module}/config",
                 "pointer": f"! (echo x >> .git) && ! (echo x >> {repo}/.git/worktrees/feature/commondir)",
             }
             bridge = WorkstationBridge(

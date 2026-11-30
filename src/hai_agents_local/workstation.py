@@ -749,10 +749,11 @@ def _linked_worktree(workspace: Path) -> tuple[Path, Path] | None:
 
 
 def _git_rules(git: Path) -> list[str]:
-    """The files of a repository's `.git` that make git run commands as the user, or send its worktrees elsewhere."""
+    """What in a `.git`, its submodules' included, makes git run commands as the user or sends worktrees elsewhere."""
     worktrees = sorted(path for path in (git / "worktrees").glob("*") if path.is_dir())
+    modules = sorted({path.parent for path in (git / "modules").rglob("config") if path.is_file()})
     return [
-        *(str(git / name) for name in ("config", "config.worktree", "hooks")),
+        *(str(folder / name) for folder in (git, *modules) for name in ("config", "config.worktree", "hooks")),
         *(str(worktree / name) for worktree in worktrees for name in ("commondir", "config.worktree")),
     ]
 
