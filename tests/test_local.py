@@ -888,6 +888,15 @@ class TestMacosPermissionPreflight:
         assert calls["ax_prompts"] == [False]
         assert calls["screen_requests"] == 0
 
+    def test_missing_desktop_extra_points_to_install(self, monkeypatch):
+        import sys as _sys
+
+        from hai_agents_local.desktop import ensure_macos_input_permissions
+
+        monkeypatch.setitem(_sys.modules, "ApplicationServices", None)
+        with pytest.raises(ImportError, match=r"hai-agents\[desktop\]"):
+            ensure_macos_input_permissions()
+
     @pytest.mark.asyncio
     @pytest.mark.parametrize("granted", [False, True])
     async def test_async_session_prompts_before_worker_startup(self, monkeypatch, granted):

@@ -27,8 +27,13 @@ def ensure_macos_input_permissions(prompt: bool = True) -> None:
     events are dropped with no error and an agent burns steps on screenshots that never change.
     Prompting must happen on the main thread; pass prompt=False when checking from a worker.
     """
-    from ApplicationServices import AXIsProcessTrustedWithOptions, kAXTrustedCheckOptionPrompt
-    from Quartz import CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess
+    try:
+        from ApplicationServices import AXIsProcessTrustedWithOptions, kAXTrustedCheckOptionPrompt
+        from Quartz import CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess
+    except ImportError as exc:
+        raise ImportError(
+            "Local desktop control requires the desktop extra. Install with: pip install 'hai-agents[desktop]'"
+        ) from exc
 
     prompt = prompt and threading.current_thread() is threading.main_thread()
     missing = []
