@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The built-in sandbox of a desktop in `shell` mode lets everyday dev work through. Its commands reach GitHub, GitLab, the main package registries and common docs sites, write Downloads, Desktop and Documents (on macOS `/tmp` and the user's temporary folder too), and start and clone git repositories. On macOS they also serve and reach local ports, open a pty, list processes with `pgrep`, and check TLS certificates through the system, as Go tools such as `gh` do. They still read no credential file and no token of the environment, and write none of the sandbox's rules, `srt`, nor the Python and packages this session runs from.
 - The `cli` and `shell` extras run on `mcp` 2 (`mcp>=2.2,<3`), so they install beside projects on `mcp` 2. `holo mcp` also reports each step's tool calls and the kill-switch hint as progress messages, for hosts on MCP's 2026-07-28 protocol, which drops logging.
 - An inline `web` environment with `host="user_device"` runs as a `desktop` in `shell` mode on the same id, whose agent drives this machine's Chrome with the `web` CLI. That shell runs `web` commands only, refuses any other, and works in `~/hai/<session_id>`. It leaves the screen to other agents and asks for no screen permission. Its fields other than `id` and `lazy` are ignored, with a warning. Install it with `pip install "hai-agents[shell]"`.
 

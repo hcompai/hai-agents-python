@@ -1305,7 +1305,7 @@ class TestDriverInterfaces:
             "require_approval": True,
             "allowed_commands": ["echo"],
             "require_sandbox": True,
-            "allowed_domains": ["github.com"],
+            "allowed_domains": ["app.example.com"],
             "writable_folders": [folder],
         }
 
@@ -1325,9 +1325,9 @@ class TestDriverInterfaces:
             guards, rules, _ = served()
         assert guards == ["command_approval", "sandbox"]
         assert (config / "allowed-commands").read_text() == workstation.STARTER_ALLOWLIST
-        assert rules["network"]["allowedDomains"] == [*workstation.STARTER_REGISTRIES, "github.com"]
+        assert rules["network"]["allowedDomains"] == [*workstation.STARTER_DOMAINS, "app.example.com"]
         assert folder in rules["filesystem"]["allowWrite"] and str(config) in rules["filesystem"]["denyWrite"]
-        assert f"may reach github.com and write {folder} as the agent asks" in caplog.text
+        assert f"may reach app.example.com and write {folder} as the agent asks" in caplog.text
 
         own_list, own_rules = tmp_path / "own-allowed", config / "sandbox.json"
         own_list.write_text("true\n")
@@ -1337,7 +1337,8 @@ class TestDriverInterfaces:
         with caplog.at_level(logging.WARNING):
             rules = served()[1]
         assert (
-            "github.com" not in rules["network"]["allowedDomains"] and folder not in rules["filesystem"]["allowWrite"]
+            "app.example.com" not in rules["network"]["allowedDomains"]
+            and folder not in rules["filesystem"]["allowWrite"]
         )
         assert "decide alone" in caplog.text
 
@@ -1483,10 +1484,9 @@ class TestDriverInterfaces:
         built_in = applied()
         assert srt.exists() and str(srt.parents[1]) in built_in["filesystem"]["denyWrite"]
         assert not settings.exists()
-        assert built_in["filesystem"]["allowWrite"][0] == str((tmp_path / "workspace").resolve())
+        assert str((tmp_path / "workspace").resolve()) in built_in["filesystem"]["allowWrite"]
         assert {"~/Library/Keychains", "~/.npmrc", str(settings.parent)} < set(built_in["filesystem"]["denyRead"])
-        assert "allowGitConfig" not in built_in["filesystem"]
-        assert built_in["network"]["allowedDomains"] == workstation.STARTER_REGISTRIES
+        assert built_in["network"]["allowedDomains"] == workstation.STARTER_DOMAINS
         assert built_in["network"]["allowUnixSockets"] == ["/tmp/cua.sock"]
         unset = {variable["name"] for variable in built_in["credentials"]["envVars"]}
         assert "SOME_API_KEY" in unset and not unset & {"PASSED_TOKEN", "PATH", "HOME"}
@@ -1572,25 +1572,32 @@ class TestDriverInterfaces:
     @pytest.mark.skipif(
         shutil.which("srt") is None, reason="needs Anthropic's sandbox-runtime on PATH, and the network"
     )
-    def test_workstation_built_in_rules_install_packages_and_keep_secrets_out_of_reach(self, tmp_path, monkeypatch):
+    def test_workstation_built_in_rules_let_dev_work_through_and_keep_secrets_and_their_own_rules_out_of_reach(
+        self, tmp_path, monkeypatch
+    ):
         pytest.importorskip("hai_drivers.code_sandbox.local.sandbox_runtime")
         from hai_agents_local import workstation
 
         monkeypatch.setenv("SOME_API_KEY", "s")
         monkeypatch.setattr(workstation, "_host_cua", lambda environment: {})
-        workspace = tmp_path / "workspace"
-        subprocess.run(["git", "init", "-q", str(workspace / "repo")], check=True)
+        served = (
+            "import socket; server = socket.create_server(('127.0.0.1', 0)); "
+            "socket.create_connection(server.getsockname())"
+        )
         commands = {
             "pip": "python3 -m venv v && v/bin/pip install -q idna && v/bin/python -c 'import idna'",
             "npm": "npm init -y > /dev/null && npm install --silent is-number && node -e 'require(\"is-number\")'",
-            "git": "cd repo && touch a && git add a && git -c user.name=a -c user.email=a@b.c commit -qm first",
-            "config": "cd repo && ! git config core.fsmonitor 'touch escaped'",
+            "git": "git init -q fresh && git clone -q --depth 1 https://github.com/octocat/Hello-World.git hello",
+            "localhost": f'python3 -c "{served}"',
             "token": 'test -z "$SOME_API_KEY"',
             "secrets": "! ls ~/.ssh && ! head -c 1 ~/Library/Keychains/login.keychain-db",
-            "elsewhere": f"! touch {tmp_path}/escaped && ! curl -sf -m 10 https://example.com",
+            "elsewhere": "! mkdir ~/hai-sandbox-escaped && ! curl -sf -m 10 https://example.com",
         }
-        bridge = WorkstationBridge(api_key="k", workspace=str(workspace), sandbox=str(tmp_path / "none.json"))
+        bridge = WorkstationBridge(
+            api_key="k", workspace=str(tmp_path / "workspace"), sandbox=str(tmp_path / "none.json"), connections=[]
+        )
         bridge._driver = bridge.create_driver()
+        commands["own rules"] = f"! touch {Path(bridge._starter.name) / 'sandbox.json'} {sys.prefix}/escaped"
         try:
             failed = {
                 name: result or error
