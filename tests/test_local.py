@@ -827,6 +827,27 @@ class TestChannelSetup:
             with pytest.raises(error, match=re.escape(words)):
                 await bridge._open_channel(CommandExchange(client, "http://test"))
 
+    async def test_a_silent_network_error_is_retried_and_named(self, monkeypatch, caplog):
+        async def instant_sleep(self, seconds: float) -> bool:
+            return False
+
+        monkeypatch.setattr(FakeBridge, "_interruptible_sleep", instant_sleep)
+        from hai_agents_local.transport import CommandExchange
+
+        calls = {"n": 0}
+
+        def responder(request: httpx.Request) -> httpx.Response:
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise httpx.ConnectError("", request=request)
+            return httpx.Response(200)
+
+        bridge = FakeBridge(api_key="k")
+        async with httpx.AsyncClient(transport=httpx.MockTransport(responder)) as client:
+            with caplog.at_level(logging.WARNING):
+                assert await bridge._open_channel(CommandExchange(client, "http://test")) is True
+        assert "channel setup failed (attempt 1/5): ConnectError; retrying" in caplog.text
+
     async def test_auth_error_is_not_retried(self):
         from hai_agents_local.transport import CommandExchange
 

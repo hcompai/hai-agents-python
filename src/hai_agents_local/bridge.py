@@ -211,7 +211,7 @@ class LocalBridge(ABC, Generic[DriverT]):
                     "channel setup failed (attempt %d/%d): %s; retrying in %.1fs",
                     attempt,
                     CHANNEL_SETUP_ATTEMPTS,
-                    exc,
+                    _reason(exc),
                     backoff,
                 )
                 if await self._interruptible_sleep(backoff):
@@ -268,9 +268,7 @@ class LocalBridge(ABC, Generic[DriverT]):
                         retry_delay,
                     )
                 else:
-                    logger.warning(
-                        "connection error: %s; retrying in %.0fs", str(exc) or type(exc).__name__, retry_delay
-                    )
+                    logger.warning("connection error: %s; retrying in %.0fs", _reason(exc), retry_delay)
                 if await self._interruptible_sleep(retry_delay):
                     break
                 retry_delay = min(retry_delay * 2, MAX_RECONNECT_DELAY_S)
@@ -405,7 +403,7 @@ class LocalBridge(ABC, Generic[DriverT]):
                 if attempt == POST_RESULT_RETRIES:
                     raise
                 delay = 0.5 * (attempt + 1)
-                logger.warning("post result for %s failed (attempt %d): %s", command_id, attempt + 1, exc)
+                logger.warning("post result for %s failed (attempt %d): %s", command_id, attempt + 1, _reason(exc))
             if await self._interruptible_sleep(delay):
                 return
 
@@ -416,3 +414,8 @@ class LocalBridge(ABC, Generic[DriverT]):
         except (TimeoutError, asyncio.TimeoutError):
             return False
         return True
+
+
+def _reason(exc: Exception) -> str:
+    """What a log line says of `exc`: its message, else its type, as httpx timeouts and resets carry none."""
+    return str(exc) or type(exc).__name__
