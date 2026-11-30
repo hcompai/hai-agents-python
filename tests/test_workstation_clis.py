@@ -28,7 +28,7 @@ def test_the_bridge_finds_desk_cua_and_web_in_one_directory() -> None:
 @pytest.mark.parametrize(
     ("argv", "expect"),
     [
-        (["desk", "aliases"], "installed="),
+        (["desk", "--help"], "usage: desk"),
         (["cua", "--help"], "windows"),
         (["cua", "skill"], "cua"),
         (["web", "--help"], "snap"),

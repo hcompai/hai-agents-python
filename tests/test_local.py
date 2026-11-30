@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import threading
 import types
@@ -1188,6 +1189,7 @@ class TestDriverInterfaces:
         monkeypatch.setenv("HOME", str(tmp_path))
         monkeypatch.chdir(tmp_path)
         monkeypatch.delenv("CUA_CURSOR", raising=False)
+        monkeypatch.setenv("PATH", os.defpath)
         bridge = WorkstationBridge(
             api_key="k",
             environment_variables={"RUN_CONFIG": "/run/config.json", "CUA_SESSION": "other", "PATH": "/nowhere"},
@@ -1198,13 +1200,14 @@ class TestDriverInterfaces:
                 "execute",
                 {
                     "command": "pwd -P; echo $COORDINATE_SYSTEM $CUA_SESSION $WEB_SESSION $CUA_CURSOR $RUN_CONFIG;"
-                    " command -v desk web cua click"
+                    " command -v desk web cua click python3"
                 },
             )
             assert error is None and result["exit_code"] == 0
             out = result["stdout"].split()
             assert out[0] == str((tmp_path / "hai" / bridge.session_id).resolve())
-            assert out[1:6] == ["0-1000", *[bridge.session_id] * 2, "off", "/run/config.json"] and len(out) == 10
+            assert out[1:6] == ["0-1000", *[bridge.session_id] * 2, "off", "/run/config.json"] and len(out) == 11
+            assert not any(os.path.samefile(os.path.dirname(found), sysconfig.get_path("scripts")) for found in out[6:])
         finally:
             bridge._driver.close()
 

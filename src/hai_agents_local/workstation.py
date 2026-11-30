@@ -176,6 +176,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         self._sandbox_asked = bool(sandbox or require_sandbox)
         self.allowed_domains, self.writable_folders = list(allowed_domains), list(writable_folders)
         self._starter: tempfile.TemporaryDirectory[str] | None = None
+        self._tools: tempfile.TemporaryDirectory[str] | None = None
         self._mcporter: tempfile.TemporaryDirectory[str] | None = None
         self._resolver: Resolver | None = None
         self.connections = list(connections) if connections is not None else [] if self.only else load_connections()
@@ -198,13 +199,12 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         desk = shutil.which("desk", path=os.pathsep.join([sysconfig.get_path("scripts"), path]))
         if desk is None:
             raise ImportError(INSTALL_HINT)
-        tools = os.pathsep.join([os.path.dirname(desk), path])
+        beside = os.pathsep.join([os.path.dirname(desk), path])
+        cua, web, rg = (shutil.which(cli, path=beside) for cli in ("cua", "web", "rg"))
         # A file on Windows only: the bash beside `git`, which is looked up there in the current folder first.
         shell = [bash()] if os.path.dirname(bash()) else []
-        _refuse_what_runs_the_session(
-            self.workspace, [desk, *(shutil.which(cli, path=tools) for cli in ("cua", "web")), *shell]
-        )
-        subprocess.run([desk, "aliases"], check=True, capture_output=True)
+        _refuse_what_runs_the_session(self.workspace, [desk, cua, web, *shell])
+        tools = self._shell_programs(desk=desk, cua=cua, web=web, rg=rg)
         logger.info("workstation workspace: %s", self.workspace)
         environment = {
             **self.environment_variables,
@@ -212,7 +212,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             "CUA_CURSOR": os.environ.get("CUA_CURSOR", "off"),
             "CUA_SESSION": self.session_id,
             "WEB_SESSION": self.session_id,
-            "PATH": tools,
+            "PATH": os.pathsep.join([str(tools), path]),
         }
         resolver = self._serve_connections(environment)
         policy: CommandPolicy | None = None
@@ -240,6 +240,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             settings, config = Path(self.sandbox).expanduser(), credentials_path().parent
             protected = [
                 config,
+                tools,
                 *filter(Path.exists, [SRT_HOME]),
                 *([allowed] if allowed else []),
             ]
@@ -327,6 +328,24 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         folder, self._mcporter = self._mcporter, None
         if folder is not None:
             folder.cleanup()
+
+    def _shell_programs(self, desk: str, **programs: str | None) -> Path:
+        """The folder of what this session adds to the shell's PATH: `desk`, its aliases, and the found `programs`."""
+        from desktop_cli.cli.main import COMMANDS, DESK_ONLY
+
+        self._tools = tempfile.TemporaryDirectory(prefix="hai-bin-", dir=_private_temp(self.workspace))
+        folder = Path(self._tools.name).resolve()
+        links = {**dict.fromkeys(COMMANDS.keys() - DESK_ONLY, desk), "desk": desk, **programs}
+        for name, program in links.items():
+            if program is None:
+                continue
+            link = folder / (name + Path(program).suffix)
+            if sys.platform == "win32":
+                # A link needs a privilege there; a console script is a launcher that runs from any folder.
+                shutil.copy2(program, link)
+            else:
+                link.symlink_to(program)
+        return folder
 
     def _starter_settings(self, config: Path, rules: Mapping[str, Any]) -> Path:
         self._starter = tempfile.TemporaryDirectory(prefix="hai-sandbox-", dir=_private_temp(self.workspace))
