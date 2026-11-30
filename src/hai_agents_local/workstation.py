@@ -200,11 +200,11 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         if desk is None:
             raise ImportError(INSTALL_HINT)
         beside = os.pathsep.join([os.path.dirname(desk), path])
-        cua, web, rg = (shutil.which(cli, path=beside) for cli in ("cua", "web", "rg"))
+        cua, web, rg, holotab = (shutil.which(cli, path=beside) for cli in ("cua", "web", "rg", "holotab"))
         # A file on Windows only: the bash beside `git`, which is looked up there in the current folder first.
         shell = [bash()] if os.path.dirname(bash()) else []
         _refuse_what_runs_the_session(self.workspace, [desk, cua, web, *shell])
-        tools = self._shell_programs(desk=desk, cua=cua, web=web, rg=rg)
+        tools = self._shell_programs(desk=desk, cua=cua, web=web, rg=rg, holotab=holotab)
         logger.info("workstation workspace: %s", self.workspace)
         environment = {
             **self.environment_variables,
