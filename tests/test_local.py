@@ -72,13 +72,15 @@ class TestLocalizeAgent:
         assert isinstance(bridge, bridge_type)
         assert localized["environments"][0] == {**agent["environments"][0], "session_id": bridge.session_id}
 
-    def test_a_shell_desktop_caps_its_cli_screenshots_at_the_spec_width(self):
-        agent = {
-            "name": "x",
-            "environments": [{"kind": "desktop", "mode": {"type": "shell"}, "screenshot_max_width": 1280}],
-        }
+    @pytest.mark.parametrize(("spec", "width"), [({"screenshot_max_width": 1280}, "1280"), ({}, "1920")])
+    def test_a_shell_desktop_caps_its_cli_screenshots_at_the_spec_width(self, spec, width):
+        agent = {"name": "x", "environments": [{"kind": "desktop", "mode": {"type": "shell"}, **spec}]}
         _, [bridge], _ = localize_agent(agent, api_key=API_KEY)
-        assert bridge.environment_variables == {"WEB_MAX_IMAGE_WIDTH": "1280", "DESK_MAX_IMAGE_WIDTH": "1280"}
+        assert bridge.environment_variables == {
+            "WEB_MAX_IMAGE_WIDTH": width,
+            "CUA_MAX_IMAGE_DIMENSION": width,
+            "DESK_MAX_IMAGE_WIDTH": width,
+        }
 
     def test_a_shell_desktop_brings_what_its_mode_asks_of_the_machine(self):
         asks = {
@@ -1220,21 +1222,27 @@ class TestDriverInterfaces:
         monkeypatch.delenv("CUA_CURSOR", raising=False)
         bridge = WorkstationBridge(
             api_key="k",
-            environment_variables={"RUN_CONFIG": "/run/config.json", "CUA_SESSION": "other", "PATH": "/nowhere"},
+            environment_variables={
+                "RUN_CONFIG": "/run/config.json",
+                "CUA_SESSION": "other",
+                "PATH": "/nowhere",
+                "GIT_PAGER": "more",
+            },
         )
         bridge._driver = bridge.create_driver()
         try:
             result, error = bridge._dispatch(
                 "execute",
                 {
-                    "command": "pwd -P; echo $COORDINATE_SYSTEM $CUA_SESSION $WEB_SESSION $CUA_CURSOR $RUN_CONFIG;"
-                    " command -v desk web cua click"
+                    "command": "pwd -P; echo $COORDINATE_SYSTEM $CUA_SESSION $WEB_SESSION $CUA_CURSOR $RUN_CONFIG"
+                    " $GIT_EDITOR $GIT_SEQUENCE_EDITOR $GIT_PAGER $PAGER; command -v desk web cua click"
                 },
             )
             assert error is None and result["exit_code"] == 0
             out = result["stdout"].split()
             assert out[0] == str((tmp_path / "hai" / bridge.session_id).resolve())
-            assert out[1:6] == ["0-1000", *[bridge.session_id] * 2, "off", "/run/config.json"] and len(out) == 10
+            assert out[1:6] == ["0-1000", *[bridge.session_id] * 2, "off", "/run/config.json"]
+            assert out[6:10] == ["true", "true", "more", "cat"] and len(out) == 14
         finally:
             bridge._driver.close()
 
