@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import threading
 import types
@@ -1233,6 +1234,7 @@ class TestDriverInterfaces:
         monkeypatch.setenv("HOME", str(tmp_path))
         monkeypatch.chdir(tmp_path)
         monkeypatch.delenv("CUA_CURSOR", raising=False)
+        monkeypatch.setenv("PATH", os.defpath)
         bridge = WorkstationBridge(
             api_key="k",
             environment_variables={
@@ -1248,14 +1250,15 @@ class TestDriverInterfaces:
                 "execute",
                 {
                     "command": "pwd -P; echo $COORDINATE_SYSTEM $CUA_SESSION $WEB_SESSION $CUA_CURSOR $RUN_CONFIG"
-                    " $GIT_EDITOR $GIT_SEQUENCE_EDITOR $GIT_PAGER $PAGER; command -v desk web cua click"
+                    " $GIT_EDITOR $GIT_SEQUENCE_EDITOR $GIT_PAGER $PAGER; command -v desk web cua click holotab python3"
                 },
             )
             assert error is None and result["exit_code"] == 0
             out = result["stdout"].split()
             assert out[0] == str((tmp_path / "hai" / bridge.session_id).resolve())
             assert out[1:6] == ["0-1000", *[bridge.session_id] * 2, "off", "/run/config.json"]
-            assert out[6:10] == ["true", "true", "more", "cat"] and len(out) == 14
+            assert out[6:10] == ["true", "true", "more", "cat"] and len(out) == 16
+            assert not any(os.path.samefile(os.path.dirname(found), sysconfig.get_path("scripts")) for found in out[10:])
         finally:
             bridge._driver.close()
 
@@ -1582,12 +1585,15 @@ class TestDriverInterfaces:
         monkeypatch.setenv("PATH", os.pathsep.join([str(srt.parent), os.defpath]))
         monkeypatch.setattr(workstation, "shell_sandbox", shell_sandbox)
         monkeypatch.setattr(workstation, "_host_cua", lambda environment: {})
-        with WorkstationBridge(api_key="k", workspace=str(tmp_path / "workspace")).create_driver() as driver:
+        bridge = WorkstationBridge(api_key="k", workspace=str(tmp_path / "workspace"))
+        with bridge.create_driver() as driver:
             assert driver.execute("web --version && web --help").success
             assert driver.execute("web --version | cat").success
             assert driver.execute("desk --help").success
+            assert driver.execute("click --help").stdout.startswith("usage: desk click")
         ran = confined.read_text()
-        assert "web --version | cat" in ran and "web --help" not in ran and "desk --help" not in ran
+        assert "web --version | cat" in ran
+        assert not any(outside in ran for outside in ("web --help", "desk --help", "click --help"))
 
     @pytest.mark.skipif(os.name == "nt", reason="the stand-in srt is a shell script")
     def test_a_screenshot_cua_desk_or_web_saves_reaches_the_agent(self, tmp_path, monkeypatch):
