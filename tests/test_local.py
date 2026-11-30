@@ -1648,6 +1648,39 @@ class TestDriverInterfaces:
             bridge._driver.close()
         assert not failed
 
+    @pytest.mark.skipif(
+        sys.platform != "darwin" or shutil.which("srt") is None, reason="needs macOS and Anthropic's sandbox-runtime"
+    )
+    @pytest.mark.parametrize("on_desktop", [True, False])
+    def test_workstation_built_in_rules_let_git_work_in_a_linked_worktree_and_keep_its_repository_settings_shut(
+        self, tmp_path, monkeypatch, on_desktop
+    ):
+        pytest.importorskip("hai_drivers.code_sandbox.local.sandbox_runtime")
+        from hai_agents_local import workstation
+
+        monkeypatch.setattr(workstation, "_host_cua", lambda environment: {})
+        desktop = tmp_path / "Desktop"
+        monkeypatch.setattr(workstation, "STARTER_WRITABLE", [str(desktop)])
+        # The temporary folders are open on macOS: a repository off the desktop goes in the home folder.
+        with tempfile.TemporaryDirectory(dir=Path.home(), prefix=".hai-test-") as elsewhere:
+            repo = (desktop if on_desktop else Path(elsewhere)) / "repo"
+            worktree = desktop / "worktrees" / "feature"
+            git = ["git", "-c", "user.name=a", "-c", "user.email=a@b.c", "-C", str(repo)]
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "first"], check=True)
+            subprocess.run([*git, "worktree", "add", "-q", str(worktree)], check=True)
+            commands = {
+                "commit": "touch a && git add a && git -c user.name=a -c user.email=a@b.c commit -qm second",
+                "settings": f"! git config core.fsmonitor x && ! touch {repo}/.git/hooks/pre-commit",
+                "pointer": f"! (echo x >> .git) && ! (echo x >> {repo}/.git/worktrees/feature/commondir)",
+            }
+            bridge = WorkstationBridge(
+                api_key="k", workspace=str(worktree), sandbox=str(tmp_path / "none.json"), connections=[]
+            )
+            with bridge.create_driver() as driver:
+                failed = {name: result for name, command in commands.items() if driver.execute(command).exit_code}
+        assert not failed
+
 
 class ServingBridge(FakeBridge):
     def __init__(self, environment_id: str | None = None, **kwargs: Any) -> None:

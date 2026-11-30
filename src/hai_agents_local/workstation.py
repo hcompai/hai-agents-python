@@ -656,24 +656,57 @@ def _macos_folders(workspace: Path, passed: Mapping[str, str]) -> tuple[list[str
     shut = [str(temp / f"{_OWN}*"), *(str(tmp / name) for name in _HOST_TEMP)]
     # A path, unlike a pattern, also keeps the folders on the way to it from being moved aside: here the cua daemon's.
     shut.append(str(_cua({**os.environ, **passed}).log_path.resolve()))
+    workspace = workspace.resolve()
+    places, opened = [workspace], []
+    if linked := _linked_worktree(workspace):
+        # Git keeps a linked worktree's index, refs and objects with the repository's own.
+        root, shared = linked
+        opened.append(str(shared))
+        shut += [str(root / ".git"), *_git_rules(shared)]
+        if shared.name == ".git" and shared.parent not in (workspace, *workspace.parents):
+            places.append(shared.parent)
     for folder in folders:
         # Editors run what a project's settings say, as the user.
-        shut += [str(folder / "**/.vscode"), str(folder / "**/.idea"), *_git_settings(folder, workspace.resolve())]
-    return [*map(str, folders), str(tmp), str(temp)], shut
+        shut += [str(folder / "**/.vscode"), str(folder / "**/.idea"), *_git_settings(folder, places)]
+    return [*map(str, folders), str(tmp), str(temp), *opened], shut
 
 
-def _git_settings(folder: Path, workspace: Path) -> list[str]:
-    """What keeps the repositories in `folder` from changing what git runs as the user; srt keeps the workspace's."""
-    chain = [workspace, *workspace.parents]
+def _linked_worktree(workspace: Path) -> tuple[Path, Path] | None:
+    """The root of the linked git worktree the workspace is in, and the `.git` of the repository it belongs to."""
+    root = next((place for place in (workspace, *workspace.parents) if (place / ".git").exists()), None)
+    try:
+        pointer = (root / ".git").read_text().strip() if root else ""
+        if not pointer.startswith("gitdir: "):
+            return None
+        own = root / pointer.removeprefix("gitdir: ")
+        return root, (own / (own / "commondir").read_text().strip()).resolve()
+    except OSError:
+        return None
+
+
+def _git_rules(git: Path) -> list[str]:
+    """The files of a repository's `.git` that make git run commands as the user, or send its worktrees elsewhere."""
+    worktrees = sorted(path for path in (git / "worktrees").glob("*") if path.is_dir())
+    return [
+        *(str(git / name) for name in ("config", "config.worktree", "hooks")),
+        *(str(worktree / name) for worktree in worktrees for name in ("commondir", "config.worktree")),
+    ]
+
+
+def _git_settings(folder: Path, places: Sequence[Path]) -> list[str]:
+    """What keeps the repositories in `folder` from changing what git runs as the user, around the `places` git works in."""
+    chain = {above for place in places for above in (place, *place.parents)}
     if folder not in chain:
         # The whole of `.git`: a renamed one would take its settings past a narrower pattern.
-        return [] if _holds(workspace, folder) else [str(folder / "**/.git")]
-    shut = []
-    for above, below in zip(chain[1 : chain.index(folder) + 1], chain):
-        # The repository the workspace is in still commits: its settings are shut by paths, which keep its `.git` from
-        # being moved aside too.
+        return [] if _holds(places[0], folder) else [str(folder / "**/.git")]
+    shut = [str(place / "*/**/.git") for place in places[1:] if _holds(folder, place)]
+    for above in sorted(chain - set(places)):
+        if not _holds(folder, above):
+            continue
+        # A repository a place is in still commits: its settings are shut by paths, which keep its `.git` from being
+        # moved aside too.
         git = above / ".git"
-        shut += [str(git / name) for name in ("config", "config.worktree", "hooks")] if git.is_dir() else [str(git)]
+        shut += _git_rules(git) if git.is_dir() else [str(git)]
         try:
             others = {entry.resolve() for entry in above.iterdir() if entry.is_dir() and entry != git}
         except FileNotFoundError:
@@ -681,7 +714,7 @@ def _git_settings(folder: Path, workspace: Path) -> list[str]:
         except OSError:
             shut += [str(above / "**/.git/**/config*"), str(above / "**/.git/**/hooks")]
         else:
-            shut += [str(other / "**/.git") for other in sorted(others - {below})]
+            shut += [str(other / "**/.git") for other in sorted(others - chain)]
     return shut
 
 
