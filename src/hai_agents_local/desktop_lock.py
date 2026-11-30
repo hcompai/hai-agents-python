@@ -8,6 +8,8 @@ import os
 import sys
 import threading
 import time
+from collections.abc import Iterator
+from pathlib import Path
 
 from .killswitch import STOP_PATH
 
@@ -109,3 +111,17 @@ class DesktopClaim:
         if self._held:
             self._held = False
             _release_for_process()
+
+
+@contextlib.contextmanager
+def held(path: Path) -> Iterator[None]:
+    """Hold the lock on `path`, waiting while anyone else, in this process or another, holds it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        while not _try_lock(fd):
+            time.sleep(CLAIM_POLL_S)
+        yield
+    finally:
+        _unlock(fd)
+        os.close(fd)

@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from hai_agents.client import credentials_path
 
+from . import desktop_lock
 from .bridge import LocalBridge, TokenSource
 from .config import machine_allowlist, refuse_unread_settings, shell_sandbox
 from .connections import Connection, connections_path, load_connections
@@ -221,7 +222,9 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         _refuse_what_runs_the_session(
             self.workspace, [desk, *(shutil.which(cli, path=tools) for cli in ("cua", "web")), *shell]
         )
-        subprocess.run([desk, "aliases"], check=True, capture_output=True)
+        # Two `desk aliases` at once collide on the links they each remove and make again.
+        with desktop_lock.held(desktop_lock.LOCK_PATH.with_name("desk-aliases.lock")):
+            subprocess.run([desk, "aliases"], check=True, capture_output=True)
         logger.info("workstation workspace: %s", self.workspace)
         environment = {
             **self.environment_variables,
