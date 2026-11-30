@@ -382,6 +382,7 @@ class TestAutoStart:
         started: list = []
         captured: dict = {}
         monkeypatch.setattr("hai_agents_local.sessions.ensure_bridges", lambda bridges: started.extend(bridges) or [])
+        monkeypatch.setattr("hai_agents_local.workstation.WorkstationBridge.preflight", lambda self: None)
         monkeypatch.setattr(SessionsClient, "create_session", lambda self, **kw: captured.update(kw))
         sessions = Client(api_key=API_KEY).sessions
         shell = {"name": "x", "environments": [{"id": "box", "kind": "desktop", "mode": {"type": "shell"}}]}
