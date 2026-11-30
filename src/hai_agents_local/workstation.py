@@ -231,7 +231,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             raise ImportError(INSTALL_HINT) from exc
         _keep_off_path(self.workspace, ["srt"] if self.sandbox else [])
         path = os.environ.get("PATH", os.defpath)
-        desk = _desk()
+        desk = shutil.which("desk", path=os.pathsep.join([sysconfig.get_path("scripts"), path]))
         if desk is None:
             raise ImportError(INSTALL_HINT)
         beside = os.pathsep.join([os.path.dirname(desk), path])
@@ -506,11 +506,6 @@ def _cannot_run(message: str) -> tuple[Json, str | None]:
 
     # Exit 126 as a shell answers a program it cannot run: an error would end the session's startup probe.
     return serialize_result(ShellResult(stderr=message, exit_code=126, execution_time=0.0)), None
-
-
-def _desk() -> str | None:
-    path = os.environ.get("PATH", os.defpath)
-    return shutil.which("desk", path=os.pathsep.join([sysconfig.get_path("scripts"), path]))
 
 
 def _moves_input(command: str, desk: Collection[str], foreground: bool) -> bool:
