@@ -14,13 +14,11 @@ import sys
 import sysconfig
 import tempfile
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from hai_agents.client import credentials_path
 
-from . import desktop_lock
 from .bridge import LocalBridge, TokenSource
 from .config import machine_allowlist, refuse_unread_settings, shell_sandbox
 from .connections import Connection, connections_path, load_connections
@@ -87,11 +85,8 @@ STARTER_SECRETS = [
 ]
 _SECRET_NAME = re.compile(r"API_?KEY|ACCESS_KEY|PRIVATE_KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL", re.IGNORECASE)
 _SECRET_URL = re.compile(r"://[^/\s:@]+:[^/\s@]+@")
-HELPERS = ("cua", "web", "desk")
-"""The CLIs whose daemons a session starts; each says `running=no`, or its daemon's `pid=`, to `<cli> daemon`."""
-# Two rounds of these fit in a stop's join (manager.STOP_JOIN_TIMEOUT_S) beside the interrupted command's answer.
+# Fits in a stop's join (manager.STOP_JOIN_TIMEOUT_S) beside the interrupted command's answer.
 HELPER_TIMEOUT_S = 5.0
-_PID = re.compile(r"\bpid=(\d+)")
 _ATTACHED = re.compile(r"^@@attach[ \t]+(.+?)[ \t]*$", re.MULTILINE)
 
 
@@ -225,14 +220,8 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             "PATH": tools,
         }
         host = {**os.environ, **environment}
-        programs = {name: shutil.which(name, path=tools) for name in HELPERS if not self.only or name in self.only}
-        self._helpers = _Helpers(
-            self.session_id,
-            {name: program for name, program in programs.items() if program},
-            host,
-            _cua(host).state(),
-            _shared_shots(),
-        )
+        cua = shutil.which("cua", path=tools) if not self.only or "cua" in self.only else None
+        self._helpers = _Helpers(cua, host, _cua(host).state(), _shared_shots())
         resolver = self._serve_connections(environment)
         policy: CommandPolicy | None = None
         allowed: Path | None = None
@@ -582,28 +571,15 @@ def _shared_shots() -> list[Path]:
 
 
 class _Helpers:
-    """The `cua`, `web` and `desk` daemons and images a session leaves on this machine, stopped and removed at its end.
+    """What a session leaves on this machine beside its workspace, removed at its end: its `cua` session and images.
 
-    The daemons serve every session of this user: the last live session stops those that sessions started.
+    The `cua`, `desk` and `web` daemons serve every session of this user, so they stay; `desk` and `web` exit when idle.
     """
 
-    def __init__(
-        self,
-        session_id: str,
-        programs: Mapping[str, str],
-        environment: Mapping[str, str],
-        scratch: Path,
-        shared: Iterable[Path],
-    ) -> None:
-        self.programs, self.environment, self.scratch = dict(programs), dict(environment), scratch
+    def __init__(self, cua: str | None, environment: Mapping[str, str], scratch: Path, shared: Iterable[Path]) -> None:
+        self.cua, self.environment, self.scratch = cua, dict(environment), scratch
         self.shared = {folder.resolve() for folder in shared}
         self.shots: set[Path] = set()
-        self.lease = desktop_lock.SessionLease(session_id)
-        found = dict(zip(self.programs, map(_pid, _outputs(self._command("daemon")))))
-        self.found = _before_sessions(found, first=self.lease.alone())
-
-    def _command(self, *argv: str) -> list[tuple[list[str], Mapping[str, str]]]:
-        return [([program, *argv], self.environment) for program in self.programs.values()]
 
     def saw(self, result: Json) -> None:
         """Note the images ``result`` attaches from the shared folders."""
@@ -614,71 +590,20 @@ class _Helpers:
                     self.shots.add(path)
 
     def stop(self) -> None:
-        try:
+        if self.cua is not None:
             # With CUA_SOCKET set, `cua end` neither starts nor replaces a daemon.
             socket = {"CUA_SOCKET": str(_cua(self.environment).socket)}
-            end = [([self.programs["cua"], "end"], {**self.environment, **socket})] if "cua" in self.programs else []
-            now = dict(zip(self.programs, map(_pid, _outputs([*self._command("daemon"), *end]))))
-            alone = self.lease.alone()
-            started = [name for name in self.programs if alone and _started(self.found.get(name), now[name])]
-            _outputs([([self.programs[name], "daemon", "stop"], self.environment) for name in started])
-            if started:
-                logger.info("stopped the %s daemons local sessions started", ", ".join(started))
-            shutil.rmtree(self.scratch, ignore_errors=True)
-            for shot in self.shots:
-                shot.unlink(missing_ok=True)
-        finally:
-            self.lease.release()
-
-
-def _before_sessions(found: dict[str, str | None], first: bool) -> dict[str, str | None]:
-    """The daemons that answered before the live sessions began: the user's own, which no session stops."""
-    record = desktop_lock.SESSIONS_PATH / "daemons.json"
-    if not first:
-        with contextlib.suppress(OSError, ValueError):
-            if isinstance(before := json.loads(record.read_text(encoding="utf-8")), dict):
-                return {**found, **before}
-    with contextlib.suppress(OSError):
-        written = record.with_name(f"{record.name}.{os.getpid()}")
-        written.write_text(json.dumps(found), encoding="utf-8")
-        os.replace(written, record)
-    return found
-
-
-def _outputs(commands: Sequence[tuple[Sequence[str], Mapping[str, str]]]) -> list[str]:
-    """What each command prints, run side by side; nothing for one that fails to start or outlasts HELPER_TIMEOUT_S."""
-
-    def run(command: Sequence[str], environment: Mapping[str, str]) -> str:
-        try:
-            done = subprocess.run(
-                command,
-                env=environment,
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                timeout=HELPER_TIMEOUT_S,
-            )
-        except (OSError, subprocess.SubprocessError):
-            return ""
-        return done.stdout
-
-    if not commands:
-        return []
-    with ThreadPoolExecutor(len(commands)) as pool:
-        return list(pool.map(lambda command: run(*command), commands))
-
-
-def _pid(status: str) -> str | None:
-    """The pid of the daemon a `<cli> daemon` status names; None when none answers, `?` when it does not say."""
-    if "running=no" in status:
-        return None
-    found = _PID.search(status)
-    return found[1] if found else "?"
-
-
-def _started(before: str | None, after: str | None) -> bool:
-    """Whether the session started the daemon answering now: as it began, none answered or another one did."""
-    return after not in (None, "?") and before != "?" and after != before
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                subprocess.run(
+                    [self.cua, "end"],
+                    env={**self.environment, **socket},
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    timeout=HELPER_TIMEOUT_S,
+                )
+        shutil.rmtree(self.scratch, ignore_errors=True)
+        for shot in self.shots:
+            shot.unlink(missing_ok=True)
 
 
 def _texts(value: Json) -> Iterator[str]:

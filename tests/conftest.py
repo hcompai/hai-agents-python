@@ -25,7 +25,6 @@ def _no_shell_sandbox(monkeypatch):
 @pytest.fixture(autouse=True)
 def _isolated_desktop_lock(monkeypatch, tmp_path):
     monkeypatch.setattr(desktop_lock, "LOCK_PATH", tmp_path / "desktop.lock")
-    monkeypatch.setattr(desktop_lock, "SESSIONS_PATH", tmp_path / "sessions")
 
 
 @pytest.fixture(autouse=True)

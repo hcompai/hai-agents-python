@@ -133,7 +133,7 @@ class LocalBridge(ABC, Generic[DriverT]):
         """Stop run-owned work; drivers without owned processes need no special action."""
 
     def teardown(self) -> None:
-        """Stop what serving started on this machine beside the driver; runs while the desktop claim is held."""
+        """Remove what serving left on this machine beside the driver."""
 
     async def run(self) -> None:
         """Serve commands until stopped; raises AuthError on a bad key, DesktopBusyError when another agent holds the desktop."""
