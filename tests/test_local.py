@@ -1867,6 +1867,7 @@ class TestManager:
             ("git commit -m 'click the text'", False),
             ("cat > a.py <<'EOF'\ntext = 1\nclick(text)\nEOF\npython a.py", False),
             ("echo '<<EOF'\nclick 1 2", True),
+            ('grep "<<" file\nclick 1 2\nfile', True),
             ("# cat <<EOF\nclick 1 2", True),
         ],
     )

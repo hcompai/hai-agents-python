@@ -533,13 +533,13 @@ def _without_heredocs(command: str) -> str:
 
 def _heredoc_ends(line: str) -> list[str]:
     """The delimiters of the here-documents `line` opens outside its quotes and comments."""
-    lexer = shlex.shlex(line, posix=True, punctuation_chars=_OPERATORS)
+    lexer = shlex.shlex(line, posix=False, punctuation_chars=_OPERATORS)
     lexer.whitespace_split = True
     try:
         tokens = list(lexer)
     except ValueError:
         return []
-    return [word.removeprefix("-") for operator, word in pairwise(tokens) if operator == "<<"]
+    return [word.removeprefix("-").strip("'\"") for operator, word in pairwise(tokens) if operator == "<<"]
 
 
 def _refuse_what_runs_the_session(workspace: Path, programs: Sequence[str | None]) -> None:
