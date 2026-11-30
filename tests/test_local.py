@@ -1639,6 +1639,42 @@ print("held", flush=True)
 time.sleep(60)
 """
 
+_SERVE_WORKSTATION = """
+import asyncio, json, pathlib, queue, sys, threading, uuid
+from hai_agents_local import bridge, desktop_lock
+from hai_agents_local.transport import Command
+from hai_agents_local.workstation import WorkstationBridge
+
+desktop_lock.LOCK_PATH = pathlib.Path(sys.argv[1])
+desktop_lock.CLAIM_GRACE_S = 0.5
+lines = queue.Queue()
+threading.Thread(target=lambda: [lines.put(line.strip()) for line in sys.stdin], daemon=True).start()
+
+
+class Exchange:
+    def __init__(self, client, base_url):
+        pass
+
+    async def ensure_channel(self, session_id):
+        pass
+
+    async def fetch_commands(self, session_id, **kwargs):
+        try:
+            line = lines.get_nowait()
+        except queue.Empty:
+            await asyncio.sleep(0.01)
+            return None
+        uid = str(uuid.uuid4())
+        return [Command(id=uid, command_uid=uid, name="execute", args={"command": line})]
+
+    async def post_result(self, command_id, *, command_uid, result, error, timeout):
+        print(json.dumps([result["exit_code"], result["stdout"] + result["stderr"]] if result else [None, error]), flush=True)
+
+
+bridge.CommandExchange = Exchange
+asyncio.run(WorkstationBridge(api_key="k", workspace=sys.argv[2], sandbox=False, connections=[]).run())
+"""
+
 
 class IdleExchange:
     def __init__(self, client: Any, base_url: str) -> None:
@@ -1772,6 +1808,59 @@ class TestManager:
             holder.wait()
         desktop, workstation = DesktopDrivingBridge(api_key="k"), WorkstationDrivingBridge(api_key="k")
         assert manager.ensure([desktop, workstation]) == [desktop.session_id, workstation.session_id]
+
+    def test_workstations_share_the_machine_until_one_moves_its_mouse(self, tmp_path):
+        import json
+        import subprocess
+        import sys
+
+        pytest.importorskip("hai_drivers.code_sandbox.local.driver")
+        from hai_agents_local import desktop_lock
+
+        def serve(name: str) -> subprocess.Popen[str]:
+            command = [sys.executable, "-c", _SERVE_WORKSTATION, str(desktop_lock.LOCK_PATH), str(tmp_path / name)]
+            return subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+        def run(bridge: subprocess.Popen[str], command: str) -> tuple[int | None, str]:
+            assert bridge.stdin is not None and bridge.stdout is not None
+            bridge.stdin.write(command + "\n")
+            bridge.stdin.flush()
+            return tuple(json.loads(bridge.stdout.readline()))
+
+        first, second = serve("first"), serve("second")
+        try:
+            assert run(first, "echo first") == (0, "first\n")
+            assert run(second, "echo second") == (0, "second\n")
+            assert run(first, "desk --version")[0] == 0
+            code, refusal = run(second, "desk --version")
+            assert code == 126 and "another agent is using this machine's mouse and keyboard" in refusal
+            assert run(second, "cua --help >/dev/null")[0] == 0
+            first.kill()
+            first.wait()
+            assert run(second, "desk --version")[0] == 0
+        finally:
+            for bridge in (first, second):
+                bridge.kill()
+                bridge.wait()
+
+    @pytest.mark.parametrize(
+        "command, moves",
+        [
+            ("desk click 1 2", True),
+            ("cd app && click 1 2 > /dev/null", True),
+            ("bash -lc 'echo hi; text hello'", True),
+            ("cua --foreground key cmd+s", True),
+            ("CUA_DELIVERY=foreground cua click 1 2", True),
+            ("cua click 1 2 && web open https://example.com", False),
+            ("command -v desk cua click", False),
+            ("git commit -m 'click the text'", False),
+            ("cat > a.py <<'EOF'\ntext = 1\nclick(text)\nEOF\npython a.py", False),
+        ],
+    )
+    def test_only_desk_and_cua_in_front_move_the_real_input(self, command, moves):
+        from hai_agents_local.workstation import _moves_input
+
+        assert _moves_input(command, {"desk", "click", "text"}, foreground=False) is moves
 
     def test_restarted_bridge_serves_again_on_a_fresh_loop(self, manager, monkeypatch):
         import hai_agents_local.bridge as bridge_module

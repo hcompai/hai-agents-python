@@ -99,6 +99,12 @@ class DesktopClaim:
         self._held = True
         return True
 
+    def try_acquire(self) -> bool:
+        """Take the desktop now unless another process holds it; once taken, it is held until release."""
+        if not self._held:
+            self._held = _claim_for_process()
+        return self._held
+
     def release(self) -> None:
         if self._held:
             self._held = False

@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import asyncio
+import filecmp
+import functools
 import json
 import logging
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import sysconfig
 import tempfile
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from itertools import dropwhile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -35,6 +39,10 @@ logger = logging.getLogger(__name__)
 
 INSTALL_HINT = "A desktop with a shell requires extra deps. Install with: pip install 'hai-agents[shell]'"
 COMMAND_REFUSED = "command_refused"
+DESKTOP_BUSY = (
+    "another agent is using this machine's mouse and keyboard: drive apps with `cua` in the background, "
+    "or retry once that agent is done"
+)
 SANDBOX_HINT = (
     "Anthropic's sandbox-runtime confines shell commands to the workspace. macOS downloads it on the first session; "
     "elsewhere: npm install -g --omit=optional @anthropic-ai/sandbox-runtime (needs Node 22.12 or later), "
@@ -84,6 +92,14 @@ STARTER_SECRETS = [
 ]
 _SECRET_NAME = re.compile(r"API_?KEY|ACCESS_KEY|PRIVATE_KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL", re.IGNORECASE)
 _SECRET_URL = re.compile(r"://[^/\s:@]+:[^/\s@]+@")
+_TYPED = {"execute": "command", "submit_command": "command", "send_execution_input": "data"}
+"""The commands that hand the shell text to run, by the argument that holds it."""
+_FOREGROUND = re.compile(r"\bCUA_DELIVERY=['\"]?foreground\b")
+_HEREDOC = re.compile(r"(?<!<)<<-?(?!<)\s*(['\"]?)(\w+)\1")
+_ASSIGNMENT = re.compile(r"\w+=")
+_OPERATORS = ";&|()<>\n"
+_SHELLS = frozenset({"sh", "bash", "zsh", "dash"})
+_BEFORE_PROGRAM = frozenset("! { if then elif else do while until env exec nohup time xargs sudo".split())
 
 
 def _workspace(session_id: str) -> Path:
@@ -99,6 +115,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
     environment_kind = "workstation"
     environment = {"kind": "desktop", "mode": {"type": "shell"}}
     drives_desktop = True
+    claims_desktop_on_input = True
 
     def __init__(
         self,
@@ -195,7 +212,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             raise ImportError(INSTALL_HINT) from exc
         _keep_off_path(self.workspace, ["srt"] if self.sandbox else [])
         path = os.environ.get("PATH", os.defpath)
-        desk = shutil.which("desk", path=os.pathsep.join([sysconfig.get_path("scripts"), path]))
+        desk = _desk()
         if desk is None:
             raise ImportError(INSTALL_HINT)
         tools = os.pathsep.join([os.path.dirname(desk), path])
@@ -361,11 +378,27 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         if self.only and name == "approve_command":
             return None, f"this machine approves no command: it runs only {_named(self.only)}"
         if self.only and name == "execute" and (refused := _Only(self.only).refusal(args.get("command", ""))):
-            from hai_drivers.code_sandbox.interface import ShellResult
-
-            # Exit 126 as a shell answers a program it cannot run: an error would end the session's startup probe.
-            return serialize_result(ShellResult(stderr=refused, exit_code=126, execution_time=0.0)), None
+            return _cannot_run(refused)
+        if self._moves_input(name, args) and not self._desktop.try_acquire():
+            logger.info("refused a command that moves the mouse and keyboard: another process drives them")
+            return _cannot_run(DESKTOP_BUSY) if name == "execute" else (None, DESKTOP_BUSY)
         return super()._dispatch(name, args)
+
+    def _moves_input(self, name: str, args: Mapping[str, Any]) -> bool:
+        """Whether the shell text the command hands over may move this machine's real mouse or keyboard."""
+        if not self.drives_desktop or name not in _TYPED:
+            return False
+        foreground = {**os.environ, **self.environment_variables}.get("CUA_DELIVERY") == "foreground"
+        return _moves_input(str(args.get(_TYPED[name]) or ""), self._desk_programs, foreground)
+
+    @functools.cached_property
+    def _desk_programs(self) -> frozenset[str]:
+        """`desk` and the aliases `desk aliases` installs beside it, each by its file name and its stem."""
+        desk = _desk()
+        if desk is None:
+            return frozenset({"desk"})
+        aliases = [entry for entry in Path(desk).parent.iterdir() if _copy_of(entry, desk)]
+        return frozenset({"desk", *(alias.name for alias in aliases), *(alias.stem for alias in aliases)})
 
     def _is_expected(self, exc: Exception) -> bool:
         from hai_drivers.code_sandbox.interface import CodeSandboxRequestError
@@ -398,6 +431,79 @@ class _Only:
 
 def _named(programs: Iterable[str]) -> str:
     return " and ".join(f"`{program}`" for program in sorted(programs))
+
+
+def _cannot_run(message: str) -> tuple[Json, str | None]:
+    from hai_drivers.code_sandbox.interface import ShellResult
+
+    # Exit 126 as a shell answers a program it cannot run: an error would end the session's startup probe.
+    return serialize_result(ShellResult(stderr=message, exit_code=126, execution_time=0.0)), None
+
+
+def _desk() -> str | None:
+    path = os.environ.get("PATH", os.defpath)
+    return shutil.which("desk", path=os.pathsep.join([sysconfig.get_path("scripts"), path]))
+
+
+def _copy_of(entry: Path, program: str) -> bool:
+    try:
+        return filecmp.cmp(entry, program, shallow=False)
+    except OSError:
+        return False
+
+
+def _moves_input(command: str, desk: Collection[str], foreground: bool) -> bool:
+    """Whether `command` calls `desk` by one of its names, or `cua` with the window in front."""
+    foreground = foreground or bool(_FOREGROUND.search(command))
+    for words in _calls(command):
+        program = Path(words[0]).name
+        if program in desk or (program == "cua" and (foreground or words[1:2] == ["--foreground"])):
+            return True
+    return False
+
+
+def _calls(command: str) -> Iterator[list[str]]:
+    """Each simple command `command` runs, as its words from the program on, reading into `sh -c` strings."""
+    lexer = shlex.shlex(_without_heredocs(command).replace("`", ";"), posix=True, punctuation_chars=_OPERATORS)
+    lexer.whitespace, lexer.whitespace_split, lexer.commenters = " \t", True, ""
+    try:
+        tokens = list(lexer)
+    except ValueError:
+        tokens = command.split()
+    words: list[str] = []
+    redirected = False
+    for token in [*tokens, "\n"]:
+        if redirected:
+            redirected = False
+        elif not token or token.strip(_OPERATORS):
+            words.append(token)
+        elif "<" in token or ">" in token:
+            redirected = True
+        else:
+            if call := list(dropwhile(_before_program, words)):
+                yield call
+                flag = next((i for i, word in enumerate(call[1:-1], 1) if re.fullmatch(r"-\w*c", word)), None)
+                if Path(call[0]).name in _SHELLS and flag is not None:
+                    yield from _calls(call[flag + 1])
+            words = []
+
+
+def _before_program(word: str) -> bool:
+    return word in _BEFORE_PROGRAM or word.startswith("-") or bool(_ASSIGNMENT.match(word))
+
+
+def _without_heredocs(command: str) -> str:
+    """`command` without the bodies of its here-documents, which are data and not commands."""
+    kept: list[str] = []
+    ends: list[str] = []
+    for line in command.split("\n"):
+        if ends:
+            if line.strip() == ends[0]:
+                ends.pop(0)
+            continue
+        kept.append(line)
+        ends = [match[2] for match in _HEREDOC.finditer(line)]
+    return "\n".join(kept)
 
 
 def _refuse_what_runs_the_session(workspace: Path, programs: Sequence[str | None]) -> None:
