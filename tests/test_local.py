@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import threading
 import types
@@ -72,13 +73,15 @@ class TestLocalizeAgent:
         assert isinstance(bridge, bridge_type)
         assert localized["environments"][0] == {**agent["environments"][0], "session_id": bridge.session_id}
 
-    def test_a_shell_desktop_caps_its_cli_screenshots_at_the_spec_width(self):
-        agent = {
-            "name": "x",
-            "environments": [{"kind": "desktop", "mode": {"type": "shell"}, "screenshot_max_width": 1280}],
-        }
+    @pytest.mark.parametrize(("spec", "width"), [({"screenshot_max_width": 1280}, "1280"), ({}, "1920")])
+    def test_a_shell_desktop_caps_its_cli_screenshots_at_the_spec_width(self, spec, width):
+        agent = {"name": "x", "environments": [{"kind": "desktop", "mode": {"type": "shell"}, **spec}]}
         _, [bridge], _ = localize_agent(agent, api_key=API_KEY)
-        assert bridge.environment_variables == {"WEB_MAX_IMAGE_WIDTH": "1280", "DESK_MAX_IMAGE_WIDTH": "1280"}
+        assert bridge.environment_variables == {
+            "WEB_MAX_IMAGE_WIDTH": width,
+            "CUA_MAX_IMAGE_DIMENSION": width,
+            "DESK_MAX_IMAGE_WIDTH": width,
+        }
 
     def test_a_shell_desktop_brings_what_its_mode_asks_of_the_machine(self):
         asks = {
@@ -382,6 +385,7 @@ class TestAutoStart:
         started: list = []
         captured: dict = {}
         monkeypatch.setattr("hai_agents_local.sessions.ensure_bridges", lambda bridges: started.extend(bridges) or [])
+        monkeypatch.setattr("hai_agents_local.workstation.WorkstationBridge.preflight", lambda self: None)
         monkeypatch.setattr(SessionsClient, "create_session", lambda self, **kw: captured.update(kw))
         sessions = Client(api_key=API_KEY).sessions
         shell = {"name": "x", "environments": [{"id": "box", "kind": "desktop", "mode": {"type": "shell"}}]}
@@ -827,6 +831,27 @@ class TestChannelSetup:
             with pytest.raises(error, match=re.escape(words)):
                 await bridge._open_channel(CommandExchange(client, "http://test"))
 
+    async def test_a_silent_network_error_is_retried_and_named(self, monkeypatch, caplog):
+        async def instant_sleep(self, seconds: float) -> bool:
+            return False
+
+        monkeypatch.setattr(FakeBridge, "_interruptible_sleep", instant_sleep)
+        from hai_agents_local.transport import CommandExchange
+
+        calls = {"n": 0}
+
+        def responder(request: httpx.Request) -> httpx.Response:
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise httpx.ConnectError("", request=request)
+            return httpx.Response(200)
+
+        bridge = FakeBridge(api_key="k")
+        async with httpx.AsyncClient(transport=httpx.MockTransport(responder)) as client:
+            with caplog.at_level(logging.WARNING):
+                assert await bridge._open_channel(CommandExchange(client, "http://test")) is True
+        assert "channel setup failed (attempt 1/5): ConnectError; retrying" in caplog.text
+
     async def test_auth_error_is_not_retried(self):
         from hai_agents_local.transport import CommandExchange
 
@@ -888,6 +913,18 @@ class TestMacosPermissionPreflight:
         assert calls["ax_prompts"] == [False]
         assert calls["screen_requests"] == 0
 
+    def test_a_shell_desktop_without_grants_prompts_once_warns_and_starts(self, monkeypatch, tmp_path, caplog):
+        monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.setattr(sys, "platform", "darwin")
+        calls = self._fake_frameworks(monkeypatch, ax=False, screen=False)
+        bridge = WorkstationBridge(api_key="k", workspace=str(tmp_path / "project"), sandbox=False)
+        with caplog.at_level(logging.WARNING):
+            bridge.preflight()
+            bridge.preflight()
+        assert calls["ax_prompts"] == [True] and calls["screen_requests"] == 1
+        assert caplog.text.count("Missing permissions: Accessibility") == 1
+        assert "System Settings > Privacy & Security" in caplog.text
+
     @pytest.mark.asyncio
     @pytest.mark.parametrize("granted", [False, True])
     async def test_async_session_prompts_before_worker_startup(self, monkeypatch, granted):
@@ -944,6 +981,15 @@ class TestBridgeProtocol:
     def test_driver_exception_becomes_error(self):
         result, error = _bridge(FakeDriver())._dispatch("boom", {})
         assert result is None and "kaboom" in error
+
+    def test_silent_driver_exception_is_named(self):
+        driver = FakeDriver()
+
+        def silent() -> None:
+            raise TimeoutError()
+
+        driver.boom = silent
+        assert _bridge(driver)._dispatch("boom", {}) == (None, "TimeoutError")
 
     def test_var_positional_args_are_splatted(self):
         result, error = _bridge(FakeDriver())._dispatch(
@@ -1188,23 +1234,33 @@ class TestDriverInterfaces:
         monkeypatch.setenv("HOME", str(tmp_path))
         monkeypatch.chdir(tmp_path)
         monkeypatch.delenv("CUA_CURSOR", raising=False)
+        monkeypatch.setenv("PATH", os.defpath)
         bridge = WorkstationBridge(
             api_key="k",
-            environment_variables={"RUN_CONFIG": "/run/config.json", "CUA_SESSION": "other", "PATH": "/nowhere"},
+            environment_variables={
+                "RUN_CONFIG": "/run/config.json",
+                "CUA_SESSION": "other",
+                "PATH": "/nowhere",
+                "GIT_PAGER": "more",
+            },
         )
         bridge._driver = bridge.create_driver()
         try:
             result, error = bridge._dispatch(
                 "execute",
                 {
-                    "command": "pwd -P; echo $COORDINATE_SYSTEM $CUA_SESSION $WEB_SESSION $CUA_CURSOR $RUN_CONFIG;"
-                    " command -v desk web cua click"
+                    "command": "pwd -P; echo $COORDINATE_SYSTEM $CUA_SESSION $WEB_SESSION $CUA_CURSOR $RUN_CONFIG"
+                    " $GIT_EDITOR $GIT_SEQUENCE_EDITOR $GIT_PAGER $PAGER; command -v desk web cua click holotab python3"
                 },
             )
             assert error is None and result["exit_code"] == 0
             out = result["stdout"].split()
             assert out[0] == str((tmp_path / "hai" / bridge.session_id).resolve())
-            assert out[1:6] == ["0-1000", *[bridge.session_id] * 2, "off", "/run/config.json"] and len(out) == 10
+            assert out[1:6] == ["0-1000", *[bridge.session_id] * 2, "off", "/run/config.json"]
+            assert out[6:10] == ["true", "true", "more", "cat"] and len(out) == 16
+            assert not any(
+                os.path.samefile(os.path.dirname(found), sysconfig.get_path("scripts")) for found in out[10:]
+            )
         finally:
             bridge._driver.close()
 
@@ -1237,7 +1293,7 @@ class TestDriverInterfaces:
         from hai_agents_local import workstation
 
         monkeypatch.setenv("HOME", str(tmp_path))
-        monkeypatch.setattr(workstation, "ensure_macos_input_permissions", lambda prompt: pytest.fail("screen"))
+        monkeypatch.setattr(workstation, "missing_macos_input_permissions", lambda **_: pytest.fail("screen"))
         monkeypatch.setattr(workstation, "_host_cua", lambda environment: pytest.fail("cua daemon"))
         bridge = WorkstationBridge(
             api_key="k",
@@ -1320,7 +1376,7 @@ class TestDriverInterfaces:
             finally:
                 bridge._driver.close()
 
-        monkeypatch.setattr(workstation, "ensure_macos_input_permissions", lambda prompt: None)
+        monkeypatch.setattr(workstation, "missing_macos_input_permissions", lambda **_: [])
         with caplog.at_level(logging.WARNING):
             guards, rules, _ = served()
         assert guards == ["command_approval", "sandbox"]
@@ -1533,14 +1589,16 @@ class TestDriverInterfaces:
         monkeypatch.setenv("PATH", os.pathsep.join([str(srt.parent), os.defpath]))
         monkeypatch.setattr(workstation, "shell_sandbox", shell_sandbox)
         monkeypatch.setattr(workstation, "_host_cua", lambda environment: {})
-        with WorkstationBridge(api_key="k", workspace=str(tmp_path / "workspace")).create_driver() as driver:
+        bridge = WorkstationBridge(api_key="k", workspace=str(tmp_path / "workspace"))
+        with bridge.create_driver() as driver:
             assert driver.execute("web --version && web --help").success
             assert driver.execute("web --version | cat").success
             assert driver.execute("desk --help").success
+            assert driver.execute("click --help").stdout.startswith("usage: desk click")
             assert driver.execute("holotab help").success
         ran = confined.read_text()
         assert "web --version | cat" in ran
-        assert not any(outside in ran for outside in ("web --help", "desk --help", "holotab help"))
+        assert not any(outside in ran for outside in ("web --help", "desk --help", "click --help", "holotab help"))
 
     @pytest.mark.skipif(os.name == "nt", reason="the stand-in srt is a shell script")
     def test_workstation_starts_its_sandbox_without_holotab(self, tmp_path, monkeypatch):

@@ -21,7 +21,7 @@ from hai_agents.client import credentials_path
 from .bridge import LocalBridge, TokenSource
 from .config import machine_allowlist, refuse_unread_settings, shell_sandbox
 from .connections import Connection, connections_path, load_connections
-from .desktop import ensure_macos_input_permissions
+from .desktop import macos_grant_hint, missing_macos_input_permissions
 from .mcporter import shell_tools
 from .resolver import Resolver
 from .runtime.install import install_pinned
@@ -176,16 +176,25 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         self._sandbox_asked = bool(sandbox or require_sandbox)
         self.allowed_domains, self.writable_folders = list(allowed_domains), list(writable_folders)
         self._starter: tempfile.TemporaryDirectory[str] | None = None
+        self._tools: tempfile.TemporaryDirectory[str] | None = None
         self._mcporter: tempfile.TemporaryDirectory[str] | None = None
         self._resolver: Resolver | None = None
+        self._srt: str | None = None
+        self._grants_checked = False
         self.connections = list(connections) if connections is not None else [] if self.only else load_connections()
         """This machine's MCP servers, served to the shell and named in the session request."""
 
     def preflight(self) -> None:
         _keep_off_path(self.workspace, ["srt"] if self.sandbox else [])
         self._sandbox_runtime()
-        if sys.platform == "darwin" and not self.only:
-            ensure_macos_input_permissions(prompt=True)
+        if sys.platform == "darwin" and not self.only and not self._grants_checked:
+            missing = missing_macos_input_permissions(prompt=True, install_hint=INSTALL_HINT)
+            self._grants_checked = True
+            if missing:
+                logger.warning(
+                    "macOS blocks `cua` from seeing and driving this screen; shell commands still run. %s",
+                    macos_grant_hint(missing),
+                )
 
     def create_driver(self) -> ManagedCodeSandboxInterface:
         try:
@@ -198,20 +207,25 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         desk = shutil.which("desk", path=os.pathsep.join([sysconfig.get_path("scripts"), path]))
         if desk is None:
             raise ImportError(INSTALL_HINT)
-        tools = os.pathsep.join([os.path.dirname(desk), path])
-        cua, web, holotab = (shutil.which(cli, path=tools) for cli in ("cua", "web", "holotab"))
+        beside = os.pathsep.join([os.path.dirname(desk), path])
+        cua, web, rg, holotab = (shutil.which(cli, path=beside) for cli in ("cua", "web", "rg", "holotab"))
         # A file on Windows only: the bash beside `git`, which is looked up there in the current folder first.
         shell = [bash()] if os.path.dirname(bash()) else []
         _refuse_what_runs_the_session(self.workspace, [desk, cua, web, holotab, *shell])
-        subprocess.run([desk, "aliases"], check=True, capture_output=True)
+        tools = self._shell_programs(desk=desk, cua=cua, web=web, rg=rg, holotab=holotab)
         logger.info("workstation workspace: %s", self.workspace)
         environment = {
+            # The agent has no terminal: an editor or a pager would wait for it until the command times out.
+            "GIT_EDITOR": "true",
+            "GIT_SEQUENCE_EDITOR": "true",
+            "GIT_PAGER": "cat",
+            "PAGER": "cat",
             **self.environment_variables,
             "COORDINATE_SYSTEM": "0-1000",
             "CUA_CURSOR": os.environ.get("CUA_CURSOR", "off"),
             "CUA_SESSION": self.session_id,
             "WEB_SESSION": self.session_id,
-            "PATH": tools,
+            "PATH": os.pathsep.join([str(tools), path]),
         }
         resolver = self._serve_connections(environment)
         policy: CommandPolicy | None = None
@@ -239,6 +253,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             settings, config = Path(self.sandbox).expanduser(), credentials_path().parent
             protected = [
                 config,
+                tools,
                 *filter(Path.exists, [SRT_HOME]),
                 *([allowed] if allowed else []),
             ]
@@ -247,7 +262,13 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             host = _host_cua(environment)
             # `web` and `desk` keep their daemon's socket in /tmp, and `web` reads Chrome's profile: the rules close both.
             # `holotab` keeps its daemon under ~/.hai/holotab and registers its host in Chrome's profile.
-            host["outside"] = [*host.get("outside", []), "web", "desk", *(["holotab"] if holotab else [])]
+            host["outside"] = [
+                *host.get("outside", []),
+                "web",
+                "desk",
+                *_desk_aliases(),
+                *(["holotab"] if holotab else []),
+            ]
             asked = [
                 f"{does} {', '.join(what)}"
                 for does, what in (("reach", self.allowed_domains), ("write", self.writable_folders))
@@ -306,6 +327,10 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             await super().run()
         finally:
             await asyncio.to_thread(self._stop_connections)
+            for folder in (self._tools, self._starter):
+                if folder is not None:
+                    folder.cleanup()
+            self._tools = self._starter = None
 
     def _serve_connections(self, environment: dict[str, str]) -> Resolver | None:
         """Serve this machine's MCP servers to the shell's `mcporter`; None where it has none."""
@@ -328,6 +353,25 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         if folder is not None:
             folder.cleanup()
 
+    def _shell_programs(self, desk: str, **programs: str | None) -> Path:
+        """The folder of what this session adds to the shell's PATH: `desk`, its aliases, and the found `programs`."""
+        self._tools = tempfile.TemporaryDirectory(prefix="hai-bin-", dir=_private_temp(self.workspace))
+        folder = Path(self._tools.name).resolve()
+        for name, program in {"desk": desk, **programs}.items():
+            if program is None:
+                continue
+            link = folder / (name + Path(program).suffix)
+            if sys.platform == "win32":
+                # A link needs a privilege there; a console script is a launcher that runs from any folder.
+                shutil.copy2(program, link)
+            else:
+                link.symlink_to(program)
+        # Copies: `desk` reads its command from its file's name, and the sandbox runs a program outside by the file a
+        # link leads to.
+        for alias in _desk_aliases():
+            shutil.copy2(desk, folder / (alias + Path(desk).suffix))
+        return folder
+
     def _starter_settings(self, config: Path, rules: Mapping[str, Any]) -> Path:
         self._starter = tempfile.TemporaryDirectory(prefix="hai-sandbox-", dir=_private_temp(self.workspace))
         settings = Path(self._starter.name) / "sandbox.json"
@@ -341,7 +385,8 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
                 raise RuntimeError("The agent requires the sandbox, and this session turns it off.")
             return None
         try:
-            return _sandbox_runtime(self.workspace)
+            self._srt = self._srt or _sandbox_runtime(self.workspace)
+            return self._srt
         except RuntimeError:
             if self._sandbox_asked or Path(self.sandbox).expanduser().exists():
                 raise
@@ -538,6 +583,13 @@ def _cua(environment: Mapping[str, str]) -> Config:
     except ImportError as exc:
         raise ImportError(INSTALL_HINT) from exc
     return load(environment)
+
+
+def _desk_aliases() -> list[str]:
+    """The `desk` commands the shell also runs by their own name, as `click`."""
+    from desktop_cli.cli.main import COMMANDS, DESK_ONLY
+
+    return sorted(COMMANDS.keys() - DESK_ONLY)
 
 
 def _screenshot_folders(environment: Mapping[str, str]) -> list[Path]:
