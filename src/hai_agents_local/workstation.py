@@ -21,7 +21,7 @@ from hai_agents.client import credentials_path
 from .bridge import LocalBridge, TokenSource
 from .config import machine_allowlist, refuse_unread_settings, shell_sandbox
 from .connections import Connection, connections_path, load_connections
-from .desktop import ensure_macos_input_permissions
+from .desktop import macos_grant_hint, missing_macos_input_permissions
 from .mcporter import shell_tools
 from .resolver import Resolver
 from .runtime.install import install_pinned
@@ -179,14 +179,22 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         self._tools: tempfile.TemporaryDirectory[str] | None = None
         self._mcporter: tempfile.TemporaryDirectory[str] | None = None
         self._resolver: Resolver | None = None
+        self._srt: str | None = None
+        self._grants_checked = False
         self.connections = list(connections) if connections is not None else [] if self.only else load_connections()
         """This machine's MCP servers, served to the shell and named in the session request."""
 
     def preflight(self) -> None:
         _keep_off_path(self.workspace, ["srt"] if self.sandbox else [])
         self._sandbox_runtime()
-        if sys.platform == "darwin" and not self.only:
-            ensure_macos_input_permissions(prompt=True)
+        if sys.platform == "darwin" and not self.only and not self._grants_checked:
+            missing = missing_macos_input_permissions(prompt=True, install_hint=INSTALL_HINT)
+            self._grants_checked = True
+            if missing:
+                logger.warning(
+                    "macOS blocks `cua` from seeing and driving this screen; shell commands still run. %s",
+                    macos_grant_hint(missing),
+                )
 
     def create_driver(self) -> ManagedCodeSandboxInterface:
         try:
@@ -207,6 +215,11 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         tools = self._shell_programs(desk=desk, cua=cua, web=web, rg=rg, holotab=holotab)
         logger.info("workstation workspace: %s", self.workspace)
         environment = {
+            # The agent has no terminal: an editor or a pager would wait for it until the command times out.
+            "GIT_EDITOR": "true",
+            "GIT_SEQUENCE_EDITOR": "true",
+            "GIT_PAGER": "cat",
+            "PAGER": "cat",
             **self.environment_variables,
             "COORDINATE_SYSTEM": "0-1000",
             "CUA_CURSOR": os.environ.get("CUA_CURSOR", "off"),
@@ -365,7 +378,8 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
                 raise RuntimeError("The agent requires the sandbox, and this session turns it off.")
             return None
         try:
-            return _sandbox_runtime(self.workspace)
+            self._srt = self._srt or _sandbox_runtime(self.workspace)
+            return self._srt
         except RuntimeError:
             if self._sandbox_asked or Path(self.sandbox).expanduser().exists():
                 raise
