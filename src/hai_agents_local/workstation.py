@@ -1,4 +1,4 @@
-"""Shell desktop bridge: the agent's shell runs on this machine and drives it through the desk, cua and web CLIs."""
+"""Shell desktop bridge: the agent's shell runs here and drives this machine with the desk, cua, web and holotab CLIs."""
 
 from __future__ import annotations
 
@@ -202,7 +202,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         # A file on Windows only: the bash beside `git`, which is looked up there in the current folder first.
         shell = [bash()] if os.path.dirname(bash()) else []
         _refuse_what_runs_the_session(
-            self.workspace, [desk, *(shutil.which(cli, path=tools) for cli in ("cua", "web")), *shell]
+            self.workspace, [desk, *(shutil.which(cli, path=tools) for cli in ("cua", "web", "holotab")), *shell]
         )
         subprocess.run([desk, "aliases"], check=True, capture_output=True)
         logger.info("workstation workspace: %s", self.workspace)
@@ -247,7 +247,8 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
                 _refuse_a_guard_in(self.workspace, guard)
             host = _host_cua(environment)
             # `web` and `desk` keep their daemon's socket in /tmp, and `web` reads Chrome's profile: the rules close both.
-            host["outside"] = [*host.get("outside", []), "web", "desk"]
+            # `holotab` keeps its daemon under ~/.hai/holotab and registers its host in Chrome's profile.
+            host["outside"] = [*host.get("outside", []), "web", "desk", "holotab"]
             asked = [
                 f"{does} {', '.join(what)}"
                 for does, what in (("reach", self.allowed_domains), ("write", self.writable_folders))
@@ -541,12 +542,14 @@ def _cua(environment: Mapping[str, str]) -> Config:
 
 
 def _screenshot_folders(environment: Mapping[str, str]) -> list[Path]:
-    """Where `cua`, `desk` and `web` save the images they attach."""
+    """Where `cua`, `desk`, `web` and `holotab` save the images they attach."""
     from desktop_cli.common import SHOTS_DIR as desk_shots
+    from hai_drivers.web.holotab.commands import SHOTS_FOLDER as holotab_shots
+    from hai_drivers.web.holotab.wire import holotab_dir
     from web_cli.common import SHOTS_DIR as web_shots
 
     cua = _cua(environment)
-    return [cua.state(), cua.shots(), desk_shots, web_shots]
+    return [cua.state(), cua.shots(), desk_shots, web_shots, holotab_dir() / holotab_shots]
 
 
 def _host_cua(environment: dict[str, str]) -> dict[str, Sequence[str | Path]]:

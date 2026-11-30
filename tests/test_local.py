@@ -1518,7 +1518,9 @@ class TestDriverInterfaces:
         assert str(tmp_path / ".config" / "hai") in json.loads(rules.read_text())["filesystem"]["denyWrite"]
 
     @pytest.mark.skipif(os.name == "nt", reason="the stand-in srt is a shell script")
-    def test_workstation_runs_a_command_made_only_of_web_or_desk_outside_the_sandbox(self, tmp_path, monkeypatch):
+    def test_workstation_runs_a_command_made_only_of_web_desk_or_holotab_outside_the_sandbox(
+        self, tmp_path, monkeypatch
+    ):
         pytest.importorskip("hai_drivers.code_sandbox.local.sandbox_runtime")
         from hai_agents_local import workstation
 
@@ -1535,11 +1537,13 @@ class TestDriverInterfaces:
             assert driver.execute("web --version && web --help").success
             assert driver.execute("web --version | cat").success
             assert driver.execute("desk --help").success
+            assert driver.execute("holotab help").success
         ran = confined.read_text()
-        assert "web --version | cat" in ran and "web --help" not in ran and "desk --help" not in ran
+        assert "web --version | cat" in ran
+        assert not any(outside in ran for outside in ("web --help", "desk --help", "holotab help"))
 
     @pytest.mark.skipif(os.name == "nt", reason="the stand-in srt is a shell script")
-    def test_a_screenshot_cua_desk_or_web_saves_reaches_the_agent(self, tmp_path, monkeypatch):
+    def test_a_screenshot_cua_desk_web_or_holotab_saves_reaches_the_agent(self, tmp_path, monkeypatch):
         pytest.importorskip("hai_drivers.code_sandbox.local.sandbox_runtime")
         import desktop_cli.common
         import web_cli.common
@@ -1558,9 +1562,10 @@ class TestDriverInterfaces:
         monkeypatch.setattr(workstation, "_host_cua", lambda environment: {})
         monkeypatch.setattr(desktop_cli.common, "SHOTS_DIR", tmp_path / "desk")
         monkeypatch.setattr(web_cli.common, "SHOTS_DIR", tmp_path / "web")
-        shots = [tmp_path / tool / "0001.png" for tool in ("cua", "desk", "web")]
+        holotab = tmp_path / ".hai" / "holotab" / "screenshots" / "session-1234abcd"
+        shots = [*(tmp_path / tool / "0001.png" for tool in ("cua", "desk", "web")), holotab / "0001.png"]
         for shot in shots:
-            shot.parent.mkdir(exist_ok=True)
+            shot.parent.mkdir(parents=True, exist_ok=True)
             shot.write_bytes(PNG)
         with WorkstationBridge(api_key="k", workspace=str(tmp_path / "workspace")).create_driver() as driver:
             attached = [
