@@ -209,7 +209,9 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         environment = {
             # The agent has no terminal: an editor or a pager would wait for it until the command times out.
             "GIT_EDITOR": "true",
+            "GIT_SEQUENCE_EDITOR": "true",
             "GIT_PAGER": "cat",
+            "PAGER": "cat",
             **self.environment_variables,
             "COORDINATE_SYSTEM": "0-1000",
             "CUA_CURSOR": os.environ.get("CUA_CURSOR", "off"),
