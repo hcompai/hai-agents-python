@@ -43,6 +43,9 @@ DESKTOP_BUSY = (
     "another agent is using this machine's mouse and keyboard: drive apps with `cua` in the background, "
     "or retry once that agent is done"
 )
+CLAIM_IDLE_S = 60.0
+"""How long a session keeps the mouse and keyboard after its last command that moves them."""
+ALIASES_TIMEOUT_S = 30.0
 SANDBOX_HINT = (
     "Anthropic's sandbox-runtime confines shell commands to the workspace. macOS downloads it on the first session; "
     "elsewhere: npm install -g --omit=optional @anthropic-ai/sandbox-runtime (needs Node 22.12 or later), "
@@ -96,9 +99,14 @@ _TYPED = {"execute": "command", "submit_command": "command", "send_execution_inp
 """The commands that hand the shell text to run, by the argument that holds it."""
 _FOREGROUND = re.compile(r"\bCUA_DELIVERY=['\"]?foreground\b")
 _ASSIGNMENT = re.compile(r"\w+=")
+_NUMBER = re.compile(r"\d+(\.\d+)?[smhd]?")
+_BACKTICKS = re.compile(r"`([^`]*)`")
 _OPERATORS = ";&|()<>\n"
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash"})
-_BEFORE_PROGRAM = frozenset("! { if then elif else do while until env exec nohup time xargs sudo".split())
+_BEFORE_PROGRAM = frozenset(
+    "! { if then elif else do while until env exec nohup time xargs sudo command nice timeout stdbuf caffeinate".split()
+)
+_READS_THE_SCREEN = frozenset({"screenshot", "settle", "zoom", "show", "windows", "pointer", "coords"})
 
 
 def _workspace(session_id: str) -> Path:
@@ -221,8 +229,8 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             self.workspace, [desk, *(shutil.which(cli, path=tools) for cli in ("cua", "web")), *shell]
         )
         # Two `desk aliases` at once collide on the links they each remove and make again.
-        with desktop_lock.held(desktop_lock.LOCK_PATH.with_name("desk-aliases.lock")):
-            subprocess.run([desk, "aliases"], check=True, capture_output=True)
+        with desktop_lock.held(desktop_lock.LOCK_PATH.with_name("desk-aliases.lock"), ALIASES_TIMEOUT_S):
+            subprocess.run([desk, "aliases"], check=True, capture_output=True, timeout=ALIASES_TIMEOUT_S)
         logger.info("workstation workspace: %s", self.workspace)
         environment = {
             **self.environment_variables,
@@ -380,28 +388,29 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             return None, f"this machine approves no command: it runs only {_named(self.only)}"
         if self.only and name == "execute" and (refused := _Only(self.only).refusal(args.get("command", ""))):
             return _cannot_run(refused)
-        if self._moves_input(name, args) and not self._desktop.try_acquire():
+        if not self._moves_input(name, args):
+            return super()._dispatch(name, args)
+        if not self._desktop.try_acquire():
             logger.info("refused a command that moves the mouse and keyboard: another process drives them")
             return _cannot_run(DESKTOP_BUSY) if name == "execute" else (None, DESKTOP_BUSY)
-        return super()._dispatch(name, args)
+        try:
+            return super()._dispatch(name, args)
+        finally:
+            self._desktop.release_after(CLAIM_IDLE_S)
 
     def _moves_input(self, name: str, args: Mapping[str, Any]) -> bool:
         """Whether the shell text the command hands over may move this machine's real mouse or keyboard."""
         if not self.drives_desktop or name not in _TYPED:
             return False
         foreground = {**os.environ, **self.environment_variables}.get("CUA_DELIVERY") == "foreground"
-        return _moves_input(str(args.get(_TYPED[name]) or ""), self._desk_programs, foreground)
+        return _moves_input(str(args.get(_TYPED[name]) or ""), self._desk_actions, foreground)
 
     @functools.cached_property
-    def _desk_programs(self) -> frozenset[str]:
-        """`desk` and the aliases `desk aliases` installs, each by its bare name and as a Windows `.exe`."""
-        try:
-            from desktop_cli.cli.main import COMMANDS, DESK_ONLY
-        except ImportError:
-            names = {"desk"}
-        else:
-            names = {"desk", *(COMMANDS.keys() - DESK_ONLY)}
-        return frozenset({*names, *(f"{name}.exe" for name in names)})
+    def _desk_actions(self) -> frozenset[str]:
+        """The `desk` commands that move the mouse or keyboard, each also an alias `desk aliases` installs."""
+        from desktop_cli.cli.main import COMMANDS, DESK_ONLY
+
+        return frozenset(COMMANDS.keys() - DESK_ONLY - _READS_THE_SCREEN)
 
     def _is_expected(self, exc: Exception) -> bool:
         from hai_drivers.code_sandbox.interface import CodeSandboxRequestError
@@ -449,18 +458,21 @@ def _desk() -> str | None:
 
 
 def _moves_input(command: str, desk: Collection[str], foreground: bool) -> bool:
-    """Whether `command` calls `desk` by one of its names, or `cua` with the window in front."""
+    """Whether `command` calls one of the `desk` commands in `desk`, alone or after `desk`, or `cua` in front."""
     foreground = foreground or bool(_FOREGROUND.search(command))
     for words in _calls(command):
-        program = Path(words[0]).name
-        if program in desk or (program == "cua" and (foreground or words[1:2] == ["--foreground"])):
+        program = Path(words[0]).name.removesuffix(".exe")
+        if program == "desk":
+            program = words[1] if len(words) > 1 else ""
+        if program in desk or (program == "cua" and (foreground or "--foreground" in words[1:])):
             return True
     return False
 
 
 def _calls(command: str) -> Iterator[list[str]]:
-    """Each simple command `command` runs, as its words from the program on, reading into `sh -c` strings."""
-    lexer = shlex.shlex(_without_heredocs(command).replace("`", ";"), posix=True, punctuation_chars=_OPERATORS)
+    """Each simple command `command` runs, as its words from the program on, reading into `$(...)`, eval and sh -c."""
+    command = _BACKTICKS.sub(r"$(\1)", _without_heredocs(command))
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=_OPERATORS)
     lexer.whitespace, lexer.whitespace_split, lexer.commenters = " \t", True, ""
     try:
         tokens = list(lexer)
@@ -473,19 +485,36 @@ def _calls(command: str) -> Iterator[list[str]]:
             redirected = False
         elif not token or token.strip(_OPERATORS):
             words.append(token)
+            if "$(" in token and token != command:
+                yield from _calls(token)
         elif "<" in token or ">" in token:
             redirected = True
         else:
-            if call := list(dropwhile(_before_program, words)):
+            if call := _program(words):
                 yield call
+                program = Path(call[0]).name
                 flag = next((i for i, word in enumerate(call[1:-1], 1) if re.fullmatch(r"-\w*c", word)), None)
-                if Path(call[0]).name in _SHELLS and flag is not None:
+                if program in _SHELLS and flag is not None:
                     yield from _calls(call[flag + 1])
+                elif program == "eval":
+                    yield from _calls(" ".join(call[1:]))
             words = []
 
 
+def _program(words: list[str]) -> list[str]:
+    """`words` from the program on, past the keywords, assignments and wrappers that run it."""
+    call = list(dropwhile(_before_program, words))
+    if any(word == "command" and option in ("-v", "-V") for word, option in pairwise(words[: len(words) - len(call)])):
+        return []
+    return call
+
+
 def _before_program(word: str) -> bool:
-    return word in _BEFORE_PROGRAM or word.startswith("-") or bool(_ASSIGNMENT.match(word))
+    return (
+        Path(word).name in _BEFORE_PROGRAM
+        or word.startswith("-")
+        or bool(_ASSIGNMENT.match(word) or _NUMBER.fullmatch(word))
+    )
 
 
 def _without_heredocs(command: str) -> str:

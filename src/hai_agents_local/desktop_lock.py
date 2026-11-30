@@ -80,11 +80,18 @@ def _release_for_process() -> None:
             _fd = None
 
 
+def held_here() -> bool:
+    """Whether this process holds the desktop."""
+    return _holders > 0
+
+
 class DesktopClaim:
     """One bridge's share of this process's desktop lock; bridges in one process share it, other processes wait."""
 
     def __init__(self) -> None:
         self._held = False
+        self._lock = threading.Lock()
+        self._expiry: threading.Timer | None = None
 
     async def acquire(self, stop: asyncio.Event) -> bool:
         """Wait up to CLAIM_GRACE_S for the desktop; False when ``stop`` fires first, DesktopBusyError on timeout."""
@@ -102,26 +109,56 @@ class DesktopClaim:
         return True
 
     def try_acquire(self) -> bool:
-        """Take the desktop now unless another process holds it; once taken, it is held until release."""
-        if not self._held:
-            self._held = _claim_for_process()
-        return self._held
+        """Take the desktop now unless another process holds it; once taken, it is held until released."""
+        with self._lock:
+            self._disarm()
+            if not self._held:
+                self._held = _claim_for_process()
+            return self._held
+
+    def release_after(self, seconds: float) -> None:
+        """Release the desktop `seconds` from now, unless taken again first."""
+        with self._lock:
+            self._disarm()
+            if self._held:
+                self._expiry = threading.Timer(seconds, self._expire)
+                self._expiry.daemon = True
+                self._expiry.start()
 
     def release(self) -> None:
+        with self._lock:
+            self._disarm()
+            self._release()
+
+    def _expire(self) -> None:
+        with self._lock:
+            if self._expiry is threading.current_thread():
+                self._expiry = None
+                self._release()
+
+    def _disarm(self) -> None:
+        if self._expiry is not None:
+            self._expiry.cancel()
+            self._expiry = None
+
+    def _release(self) -> None:
         if self._held:
             self._held = False
             _release_for_process()
 
 
 @contextlib.contextmanager
-def held(path: Path) -> Iterator[None]:
-    """Hold the lock on `path`, waiting while anyone else, in this process or another, holds it."""
+def held(path: Path, timeout: float) -> Iterator[None]:
+    """Hold the lock on `path`, waiting up to `timeout` seconds while anyone else holds it, then going on without it."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    deadline = time.monotonic() + timeout
+    locked = False
     try:
-        while not _try_lock(fd):
+        while not (locked := _try_lock(fd)) and time.monotonic() < deadline:
             time.sleep(CLAIM_POLL_S)
         yield
     finally:
-        _unlock(fd)
+        if locked:
+            _unlock(fd)
         os.close(fd)

@@ -29,6 +29,7 @@ from hai_agents.sessions.client import AsyncSessionsClient, SessionsClient
 from hai_agents.sessions.types.send_session_messages_request_body import SendSessionMessagesRequestBody
 from hai_agents.types.session_status import SessionStatus
 
+from . import desktop_lock
 from .bridge import LocalBridge, TokenSource
 from .config import refuse_unread_settings
 from .killswitch import StopWatcher
@@ -351,7 +352,7 @@ def _ensure_stop_watcher() -> StopWatcher:
     global _stop_watcher
     with _exit_lock:
         if _stop_watcher is None or not _stop_watcher.active:
-            _stop_watcher = StopWatcher(_panic_stop)
+            _stop_watcher = StopWatcher(_panic_stop, driving=desktop_lock.held_here)
         return _stop_watcher
 
 

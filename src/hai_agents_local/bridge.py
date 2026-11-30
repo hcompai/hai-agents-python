@@ -77,10 +77,10 @@ class LocalBridge(ABC, Generic[DriverT]):
     verify_runtime: bool = False
     """Reject responses not HMAC-proven with api_key; requires api_key to be the local runtime's token string."""
     drives_desktop: bool = False
-    """Moves this machine's mouse and keyboard: arms the kill switch and holds the machine-wide desktop claim, so two
+    """Moves this machine's mouse and keyboard: arms the kill switch and takes the machine-wide desktop claim, so two
     agents never share one mouse."""
     claims_desktop_on_input: ClassVar[bool] = False
-    """Takes the desktop claim at the first command that moves the real input, not as serving starts."""
+    """Holds the desktop claim only around the commands that move the real input; else for as long as it serves."""
     connections: Sequence[Connection] = ()
     """The MCP servers this bridge serves to the agent's shell, named in the session request."""
 
@@ -137,7 +137,7 @@ class LocalBridge(ABC, Generic[DriverT]):
         """Stop run-owned work; drivers without owned processes need no special action."""
 
     async def run(self) -> None:
-        """Serve commands until stopped; raises AuthError on a bad key, DesktopBusyError when another agent holds the desktop."""
+        """Serve commands until stopped; raises AuthError on a bad key, DesktopBusyError when the desktop is taken at start."""
         # An asyncio.Event binds to the loop it is first awaited on; a restarted bridge runs on a new loop.
         self._stop_event = asyncio.Event()
         self._desktop = DesktopClaim()

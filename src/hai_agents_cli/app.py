@@ -1649,7 +1649,11 @@ def connections_list(
         {
             "name": name,
             "target": spec.get("url") or " ".join([spec.get("command", ""), *spec.get("args", [])]),
-            **({"description": text} if (text := " ".join(str(spec["description"]).split()) if spec.get("description") else "") else {}),
+            **(
+                {"description": text}
+                if (text := " ".join(str(spec["description"]).split()) if spec.get("description") else "")
+                else {}
+            ),
             **({"tools": reached[name]} if isinstance(reached.get(name), list) else {}),
             **({"error": str(reached[name])} if isinstance(reached.get(name), BaseException) else {}),
         }
@@ -1770,7 +1774,7 @@ def _pair(item: str, separator: str) -> tuple[str, str]:
 
 @local_app.command("stop")
 def local_stop() -> None:
-    """Stop any in-flight local desktop turn on this machine (same effect as double-Esc)."""
+    """Stop every in-flight local turn on this machine; double-Esc stops those moving the mouse at that moment."""
     from hai_agents_local.killswitch import request_stop
 
     request_stop()
@@ -1815,6 +1819,7 @@ def _run_bridge(state: AppState, bridge_type: type[LocalBridge], session_id: str
 async def _serve_bridge(bridge: Any) -> None:
     import signal
 
+    from hai_agents_local import desktop_lock
     from hai_agents_local.killswitch import StopWatcher
 
     loop = asyncio.get_running_loop()
@@ -1823,7 +1828,7 @@ async def _serve_bridge(bridge: Any) -> None:
             loop.add_signal_handler(sig, bridge.request_stop)
         except (NotImplementedError, RuntimeError, ValueError):
             pass
-    watcher = StopWatcher(lambda: loop.call_soon_threadsafe(bridge.request_stop))
+    watcher = StopWatcher(lambda: loop.call_soon_threadsafe(bridge.request_stop), driving=desktop_lock.held_here)
     listener = _arm_kill_switch(bridge)
     try:
         await bridge.run()

@@ -1641,12 +1641,13 @@ time.sleep(60)
 
 _SERVE_WORKSTATION = """
 import asyncio, json, pathlib, queue, sys, threading, uuid
-from hai_agents_local import bridge, desktop_lock
+from hai_agents_local import bridge, desktop_lock, workstation
 from hai_agents_local.transport import Command
 from hai_agents_local.workstation import WorkstationBridge
 
 desktop_lock.LOCK_PATH = pathlib.Path(sys.argv[1])
 desktop_lock.CLAIM_GRACE_S = 0.5
+workstation.CLAIM_IDLE_S = 2.0
 lines = queue.Queue()
 threading.Thread(target=lambda: [lines.put(line.strip()) for line in sys.stdin], daemon=True).start()
 
@@ -1813,6 +1814,7 @@ class TestManager:
         import json
         import subprocess
         import sys
+        import time
 
         pytest.importorskip("hai_drivers.code_sandbox.local.driver")
         from hai_agents_local import desktop_lock
@@ -1831,13 +1833,16 @@ class TestManager:
         try:
             assert run(first, "echo first") == (0, "first\n")
             assert run(second, "echo second") == (0, "second\n")
-            assert run(first, "desk --version")[0] == 0
-            code, refusal = run(second, "desk --version")
+            assert run(first, "desk click --help >/dev/null")[0] == 0
+            code, refusal = run(second, "desk click --help")
             assert code == 126 and "another agent is using this machine's mouse and keyboard" in refusal
-            assert run(second, "cua --help >/dev/null")[0] == 0
-            first.kill()
-            first.wait()
-            assert run(second, "desk --version")[0] == 0
+            assert run(second, "desk screenshot --help >/dev/null && cua --help >/dev/null")[0] == 0
+            time.sleep(2.5)
+            assert run(second, "desk click --help >/dev/null")[0] == 0
+            assert run(first, "desk click --help")[0] == 126
+            second.kill()
+            second.wait()
+            assert run(first, "desk click --help >/dev/null")[0] == 0
         finally:
             for bridge in (first, second):
                 bridge.kill()
@@ -1850,7 +1855,13 @@ class TestManager:
             ("cd app && click 1 2 > /dev/null", True),
             ("bash -lc 'echo hi; text hello'", True),
             ("cua --foreground key cmd+s", True),
+            ("cua -q --foreground key cmd+s", True),
             ("CUA_DELIVERY=foreground cua click 1 2", True),
+            ("timeout 5 nice -n 5 command /usr/bin/env desk click 1 2", True),
+            ("stdbuf -oL caffeinate -i text hi", True),
+            ('echo "$(click 1 2)" "`text hi`"', True),
+            ("eval 'click 1 2'", True),
+            ("desk screenshot && desk --version", False),
             ("cua click 1 2 && web open https://example.com", False),
             ("command -v desk cua click", False),
             ("git commit -m 'click the text'", False),
@@ -1862,7 +1873,7 @@ class TestManager:
     def test_only_desk_and_cua_in_front_move_the_real_input(self, command, moves):
         from hai_agents_local.workstation import _moves_input
 
-        assert _moves_input(command, {"desk", "click", "text"}, foreground=False) is moves
+        assert _moves_input(command, {"click", "text"}, foreground=False) is moves
 
     def test_restarted_bridge_serves_again_on_a_fresh_loop(self, manager, monkeypatch):
         import hai_agents_local.bridge as bridge_module
@@ -1957,9 +1968,9 @@ class TestKillSwitch:
         assert listener is not None
         (fake,) = listeners
         fake.on_press("esc")
-        assert not (tmp_path / "stop").exists()
+        assert not (tmp_path / "esc").exists()
         fake.on_press("esc")
-        assert (tmp_path / "stop").exists()
+        assert (tmp_path / "esc").exists()
         listener.stop()
         assert not fake.running
 
@@ -1985,6 +1996,28 @@ class TestKillSwitch:
         assert not sentinel.stop_requested()
         killswitch.request_stop(300.0)
         assert sentinel.stop_requested()
+
+    def test_double_esc_stops_only_a_process_moving_the_mouse(self, monkeypatch, tmp_path):
+        import time
+
+        from hai_agents_local import killswitch
+
+        monkeypatch.setattr(killswitch, "STOP_PATH", tmp_path / "stop")
+        monkeypatch.setattr(killswitch, "STOP_POLL_S", 0.01)
+        monkeypatch.setattr(killswitch, "_esc_obeyed_at", 0.0)
+        driving, stopped = threading.Event(), threading.Event()
+        started = time.time()
+        watcher = killswitch.StopWatcher(stopped.set, driving=driving.is_set)
+        try:
+            killswitch._stop_on_double_esc()
+            assert not stopped.wait(0.1)
+            driving.set()
+            assert not stopped.wait(0.1)
+            killswitch._stop_on_double_esc()
+            assert stopped.wait(2)
+            assert killswitch.StopSentinel(started).stop_requested()
+        finally:
+            watcher.stop()
 
 
 class TestDoctor:
