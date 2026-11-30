@@ -19,16 +19,21 @@ DEFAULT_MAX_WIDTH = 1920
 DEFAULT_IMAGE_FORMAT: ImageFormat = "jpeg"
 DEFAULT_QUALITY = 85
 
+INSTALL_HINT = "Local desktop control requires hai-drivers>=0.1.2. Install with: pip install 'hai-agents[desktop]'"
 
-def ensure_macos_input_permissions(prompt: bool = True) -> None:
+
+def ensure_macos_input_permissions(prompt: bool = True, install_hint: str = INSTALL_HINT) -> None:
     """Fail fast when macOS would silently drop synthesized input, triggering the native grant prompts.
 
     Accessibility and Screen Recording are independent TCC grants; without the former, pyautogui
     events are dropped with no error and an agent burns steps on screenshots that never change.
     Prompting must happen on the main thread; pass prompt=False when checking from a worker.
     """
-    from ApplicationServices import AXIsProcessTrustedWithOptions, kAXTrustedCheckOptionPrompt
-    from Quartz import CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess
+    try:
+        from ApplicationServices import AXIsProcessTrustedWithOptions, kAXTrustedCheckOptionPrompt
+        from Quartz import CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess
+    except ImportError as exc:
+        raise ImportError(install_hint) from exc
 
     prompt = prompt and threading.current_thread() is threading.main_thread()
     missing = []
@@ -85,9 +90,7 @@ class PyautoguiDesktopBridge(LocalBridge["DesktopDriverInterface"]):
             from hai_drivers.desktop.local import LocalDesktopDriver
             from hai_drivers.desktop.scaled import ScaledDesktopDriver
         except ImportError as exc:
-            raise ImportError(
-                "Local desktop control requires hai-drivers>=0.1.2. Install with: pip install 'hai-agents[desktop]'"
-            ) from exc
+            raise ImportError(INSTALL_HINT) from exc
         if sys.platform == "darwin":
             # create_driver runs on a bridge worker thread, where TCC prompts cannot appear;
             # preflight() prompted earlier on the caller's thread, so only re-check here.

@@ -1320,7 +1320,7 @@ class TestDriverInterfaces:
             finally:
                 bridge._driver.close()
 
-        monkeypatch.setattr(workstation, "ensure_macos_input_permissions", lambda prompt: None)
+        monkeypatch.setattr(workstation, "ensure_macos_input_permissions", lambda prompt, install_hint: None)
         with caplog.at_level(logging.WARNING):
             guards, rules, _ = served()
         assert guards == ["command_approval", "sandbox"]

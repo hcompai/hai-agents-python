@@ -352,6 +352,35 @@ def test_ctrl_c_while_starting_cancels_the_new_session_and_the_chat_continues(mo
     assert client.sessions.calls == [("cancel",)]
 
 
+def test_a_desktop_agent_asks_for_macos_grants_on_the_main_thread(monkeypatch) -> None:
+    import sys
+    import threading
+
+    from hai_agents import Client
+    from hai_agents.agents.client import AgentsClient
+    from hai_agents.client import _LocalRuntimeAccess
+    from hai_agents_local import desktop
+
+    asked: list = []
+
+    def ensure(prompt=True, **_):
+        asked.append(prompt and threading.current_thread() is threading.main_thread())
+        raise PermissionError("grant Accessibility")
+
+    agent = {"name": "holo-desktop", "environments": [{"id": "desktop", "kind": "desktop", "host": "user_device"}]}
+    monkeypatch.setattr(_LocalRuntimeAccess, "auto_bridges", True)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(desktop, "ensure_macos_input_permissions", ensure)
+    monkeypatch.setattr(AgentsClient, "get_agent", lambda self, name, **_: agent)
+    monkeypatch.setattr(app_module, "_client", lambda state: Client(api_key="hk-test"))
+    monkeypatch.setattr(app_module, "_local_kinds", lambda client_, agent: ["desktop"])
+
+    result = runner.invoke(app, ["run", "open calculator", "-a", "h/holo-desktop"], env={"HAI_API_KEY": "hk-test"})
+
+    assert result.exit_code == 1, result.output
+    assert asked == [True]
+
+
 def test_a_turn_stops_following_at_a_client_tool_wait_but_watch_does_not(monkeypatch) -> None:
     awaiting = {"type": "ActiveStateChangeEvent", "data": {"state": "awaiting_tool_results"}}
     answered = {"type": "ActiveStateChangeEvent", "data": {"state": "running"}}
@@ -747,6 +776,9 @@ class _RunSessions:
 
     def bridged_kinds(self, session_id):
         return []
+
+    def prepare_session(self, **kwargs):
+        return lambda: self.create_session(**kwargs)
 
     def create_session(self, **kwargs):
         self.created += 1

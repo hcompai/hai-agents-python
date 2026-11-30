@@ -185,7 +185,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         _keep_off_path(self.workspace, ["srt"] if self.sandbox else [])
         self._sandbox_runtime()
         if sys.platform == "darwin" and not self.only:
-            ensure_macos_input_permissions(prompt=True)
+            ensure_macos_input_permissions(prompt=True, install_hint=INSTALL_HINT)
 
     def create_driver(self) -> ManagedCodeSandboxInterface:
         try:

@@ -716,8 +716,9 @@ class _Conversation:
             agent = self.cloud.agents.get_agent(name, revision=revision, resolve=self.local)
             spec = agent.model_dump(mode="json", exclude_none=True)
             params["overrides"] = {**holo_dir.overrides(spec), **self.overrides}
+        start = self.client.sessions.prepare_session(**params)
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-            created = pool.submit(self.client.sessions.create_session, **params)
+            created = pool.submit(start)
             try:
                 return created.result()
             except KeyboardInterrupt:
