@@ -8,8 +8,6 @@ import os
 import sys
 import threading
 import time
-from collections.abc import Iterator
-from pathlib import Path
 
 from .killswitch import STOP_PATH
 
@@ -145,20 +143,3 @@ class DesktopClaim:
         if self._held:
             self._held = False
             _release_for_process()
-
-
-@contextlib.contextmanager
-def held(path: Path, timeout: float) -> Iterator[None]:
-    """Hold the lock on `path`, waiting up to `timeout` seconds while anyone else holds it, then going on without it."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
-    deadline = time.monotonic() + timeout
-    locked = False
-    try:
-        while not (locked := _try_lock(fd)) and time.monotonic() < deadline:
-            time.sleep(CLAIM_POLL_S)
-        yield
-    finally:
-        if locked:
-            _unlock(fd)
-        os.close(fd)
