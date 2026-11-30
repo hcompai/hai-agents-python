@@ -565,9 +565,9 @@ class LocalSessionsClient(_LocalSessionsState, SessionsClient):
 
     @functools.wraps(SessionsClient.create_session)
     def create_session(self, **kwargs: typing.Any) -> typing.Any:
-        return self.prepare_session(**kwargs)()
+        return self._prepare_session(**kwargs)()
 
-    def prepare_session(self, **kwargs: typing.Any) -> typing.Callable[[], typing.Any]:
+    def _prepare_session(self, **kwargs: typing.Any) -> typing.Callable[[], typing.Any]:
         """Preflight bridges on this thread, where macOS prompts can show; the returned call starts the session."""
         if self._hold is not None:
             self._hold.reacquire()

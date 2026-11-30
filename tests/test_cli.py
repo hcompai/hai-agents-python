@@ -777,7 +777,7 @@ class _RunSessions:
     def bridged_kinds(self, session_id):
         return []
 
-    def prepare_session(self, **kwargs):
+    def _prepare_session(self, **kwargs):
         return lambda: self.create_session(**kwargs)
 
     def create_session(self, **kwargs):
