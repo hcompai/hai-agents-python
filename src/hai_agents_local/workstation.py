@@ -587,8 +587,11 @@ def _starter_sandbox(passed: Mapping[str, str], domains: Sequence[str] = ()) -> 
         for name, value in os.environ.items()
         if name not in passed and (_SECRET_NAME.search(name) or _SECRET_URL.search(value))
     )
-    home = Path.home()
-    writable = [] if os.name == "nt" else [str(home / name) for name in STARTER_WRITABLE if (home / name).is_dir()]
+    home, temp, macos = Path.home(), Path(tempfile.gettempdir()).resolve(), sys.platform == "darwin"
+    folders = [home / name for name in STARTER_WRITABLE if (home / name).is_dir()]
+    # Every session keeps its own folders in the temporary one, and only macOS reads the patterns that keep them
+    # unwritable: elsewhere no grant holds it.
+    writable = [] if os.name == "nt" else [str(folder) for folder in folders if macos or not _holds(folder, temp)]
     network: dict[str, object] = {"allowedDomains": [*STARTER_DOMAINS, *domains], "deniedDomains": []}
     filesystem: dict[str, object] = {
         "denyRead": secrets,
@@ -601,10 +604,8 @@ def _starter_sandbox(passed: Mapping[str, str], domains: Sequence[str] = ()) -> 
         "filesystem": filesystem,
         "credentials": {"envVars": [{"name": name, "mode": "deny"} for name in tokens]},
     }
-    if sys.platform == "darwin":
-        temp = Path(tempfile.gettempdir()).resolve()
+    if macos:
         filesystem["allowWrite"] = [*writable, str(Path("/tmp").resolve()), str(temp)]
-        # Every session keeps its own folders in the temporary one, and only macOS reads a pattern.
         filesystem["denyWrite"] = [str(temp / f"{prefix}*") for prefix in (_STARTER_FOLDER, _MCPORTER_FOLDER)]
         # `pgrep` lists processes through sysmond.
         network.update(allowLocalBinding=True, allowMachLookup=["com.apple.sysmond"])
