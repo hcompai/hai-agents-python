@@ -1906,8 +1906,24 @@ def route(argv: list[str], commands: set[str], interactive: bool) -> list[str]:
 
 
 def main() -> None:
+    _exit_on_signals()
     commands = set(typer.main.get_command(app).commands)  # type: ignore[attr-defined]
     app(args=route(sys.argv[1:], commands, _interactive()), prog_name="holo")
+
+
+def _exit_on_signals() -> None:
+    """A kill or a closed terminal exits as `holo` does at its end: local sessions are cancelled, their helpers stopped."""
+    import signal
+
+    def exit_(number: int, _frame: object) -> NoReturn:
+        # Not KeyboardInterrupt: the chat answers that by cancelling the turn and staying open.
+        raise SystemExit(128 + number)
+
+    for name in ("SIGTERM", "SIGHUP"):
+        number = getattr(signal, name, None)
+        # `nohup` ignores SIGHUP, and a host may ignore either: those stay as they are.
+        if number is not None and signal.getsignal(number) is signal.SIG_DFL:
+            signal.signal(number, exit_)
 
 
 def _state(ctx: typer.Context) -> AppState:

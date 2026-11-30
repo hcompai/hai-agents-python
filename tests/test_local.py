@@ -1264,6 +1264,53 @@ class TestDriverInterfaces:
         finally:
             bridge._driver.close()
 
+    @pytest.mark.skipif(os.name == "nt", reason="the stand-in CLIs are shell scripts")
+    def test_workstation_stops_the_helpers_its_session_started_and_removes_its_screenshots(self, tmp_path, monkeypatch):
+        pytest.importorskip("hai_drivers.code_sandbox.local.driver")
+        import desktop_cli.common
+        import web_cli.common
+
+        from hai_agents_local import workstation
+
+        tools, helpers, shots, workspace = (tmp_path / name for name in ("bin", "helpers", "shots", "workspace"))
+        for folder in (tools, helpers, shots):
+            folder.mkdir()
+        (tools / "desk").write_text(
+            '#!/bin/sh\nname=$(basename "$0")\ncase "$*" in\n'
+            'daemon) if [ -f "$HELPERS/$name" ]; then echo "pid=$(cat "$HELPERS/$name")"; else echo running=no; fi ;;\n'
+            '"daemon stop") rm "$HELPERS/$name"; echo "$name" >> "$HELPERS/stopped" ;;\n'
+            'end) echo "$CUA_SESSION" >> "$HELPERS/ended" ;;\n'
+            'start) echo $$ > "$HELPERS/$name" ;;\n'
+            'shot) echo new > "$SHOTS/0002.png"; echo "@@attach $SHOTS/0002.png" ;;\nesac\n'
+        )
+        (tools / "desk").chmod(0o755)
+        for name in ("cua", "web"):
+            (tools / name).symlink_to(tools / "desk")
+        (helpers / "web").write_text("111")
+        (shots / "0001.png").write_text("another session's")
+        monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+        monkeypatch.setenv("HELPERS", str(helpers))
+        monkeypatch.setenv("SHOTS", str(shots))
+        monkeypatch.setattr(workstation.sysconfig, "get_path", lambda name: str(tools))
+        monkeypatch.setattr(desktop_cli.common, "SHOTS_DIR", shots)
+        monkeypatch.setattr(web_cli.common, "SHOTS_DIR", shots)
+        bridge = WorkstationBridge(api_key="k", workspace=str(workspace), sandbox=False)
+        bridge._driver = bridge.create_driver()
+        scratch = workstation._cua({"CUA_SESSION": bridge.session_id}).state()
+        try:
+            command = "cua start; desk start; web shot; echo done > report.txt"
+            assert bridge._dispatch("execute", {"command": command})[1] is None
+        finally:
+            bridge._driver.close()
+        bridge.teardown()
+
+        assert sorted((helpers / "stopped").read_text().split()) == ["cua", "desk"]
+        assert (helpers / "web").read_text() == "111"
+        assert (helpers / "ended").read_text().split() == [bridge.session_id]
+        assert not scratch.exists() and not (shots / "0002.png").exists()
+        assert (shots / "0001.png").exists() and (workspace / "report.txt").exists()
+
     def test_workstation_starts_a_missing_allowlist_with_cua_and_keeps_an_existing_one(self, tmp_path):
         pytest.importorskip("hai_drivers.code_sandbox.local.allowlist")
         from hai_drivers.code_sandbox.local.allowlist import Allowlist

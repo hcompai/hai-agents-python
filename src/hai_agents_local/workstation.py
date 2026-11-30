@@ -12,7 +12,8 @@ import subprocess
 import sys
 import sysconfig
 import tempfile
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -84,6 +85,12 @@ STARTER_SECRETS = [
 ]
 _SECRET_NAME = re.compile(r"API_?KEY|ACCESS_KEY|PRIVATE_KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL", re.IGNORECASE)
 _SECRET_URL = re.compile(r"://[^/\s:@]+:[^/\s@]+@")
+HELPERS = ("cua", "web", "desk")
+"""The CLIs whose daemons a session starts; each says `running=no`, or its daemon's `pid=`, to `<cli> daemon`."""
+# Two rounds of these fit in a stop's join (manager.STOP_JOIN_TIMEOUT_S) beside the interrupted command's answer.
+HELPER_TIMEOUT_S = 5.0
+_PID = re.compile(r"\bpid=(\d+)")
+_ATTACHED = re.compile(r"^@@attach[ \t]+(.+?)[ \t]*$", re.MULTILINE)
 
 
 def _workspace(session_id: str) -> Path:
@@ -178,6 +185,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         self._starter: tempfile.TemporaryDirectory[str] | None = None
         self._mcporter: tempfile.TemporaryDirectory[str] | None = None
         self._resolver: Resolver | None = None
+        self._helpers: _Helpers | None = None
         self.connections = list(connections) if connections is not None else [] if self.only else load_connections()
         """This machine's MCP servers, served to the shell and named in the session request."""
 
@@ -214,6 +222,11 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             "WEB_SESSION": self.session_id,
             "PATH": tools,
         }
+        host = {**os.environ, **environment}
+        programs = {name: shutil.which(name, path=tools) for name in HELPERS if not self.only or name in self.only}
+        self._helpers = _Helpers(
+            {name: program for name, program in programs.items() if program}, host, _cua(host).state(), _shared_shots()
+        )
         resolver = self._serve_connections(environment)
         policy: CommandPolicy | None = None
         allowed: Path | None = None
@@ -301,11 +314,16 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             folders=_screenshot_folders({**os.environ, **environment}),
         )
 
-    async def run(self) -> None:
+    def teardown(self) -> None:
+        helpers, self._helpers = self._helpers, None
         try:
-            await super().run()
+            if helpers is not None:
+                helpers.stop()
         finally:
-            await asyncio.to_thread(self._stop_connections)
+            self._stop_connections()
+        if self.workspace == Path.home() / "hai" / self.session_id and any(self.workspace.glob("*")):
+            # A warning, so that it shows where nothing sets logging up: `holo`, `holo mcp`, a script.
+            logger.warning("the agent's files stay in %s", self.workspace)
 
     def _serve_connections(self, environment: dict[str, str]) -> Resolver | None:
         """Serve this machine's MCP servers to the shell's `mcporter`; None where it has none."""
@@ -365,7 +383,10 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
 
             # Exit 126 as a shell answers a program it cannot run: an error would end the session's startup probe.
             return serialize_result(ShellResult(stderr=refused, exit_code=126, execution_time=0.0)), None
-        return super()._dispatch(name, args)
+        result, error = super()._dispatch(name, args)
+        if (helpers := self._helpers) is not None:
+            helpers.saw(result)
+        return result, error
 
     def _is_expected(self, exc: Exception) -> bool:
         from hai_drivers.code_sandbox.interface import CodeSandboxRequestError
@@ -542,11 +563,102 @@ def _cua(environment: Mapping[str, str]) -> Config:
 
 def _screenshot_folders(environment: Mapping[str, str]) -> list[Path]:
     """Where `cua`, `desk` and `web` save the images they attach."""
+    cua = _cua(environment)
+    return [cua.state(), cua.shots(), *_shared_shots()]
+
+
+def _shared_shots() -> list[Path]:
+    """Where `desk` and `web` save their images, one folder for every session on this machine."""
     from desktop_cli.common import SHOTS_DIR as desk_shots
     from web_cli.common import SHOTS_DIR as web_shots
 
-    cua = _cua(environment)
-    return [cua.state(), cua.shots(), desk_shots, web_shots]
+    return [desk_shots, web_shots]
+
+
+class _Helpers:
+    """The `cua`, `web` and `desk` daemons and images a session leaves on this machine, stopped and removed at its end.
+
+    The daemons serve every session of this user, so one is stopped only when it did not answer as the session began.
+    """
+
+    def __init__(
+        self, programs: Mapping[str, str], environment: Mapping[str, str], scratch: Path, shared: Iterable[Path]
+    ) -> None:
+        self.programs, self.environment, self.scratch = dict(programs), dict(environment), scratch
+        self.shared = {folder.resolve() for folder in shared}
+        self.shots: set[Path] = set()
+        self.found = dict(zip(self.programs, map(_pid, _outputs(self._command("daemon")))))
+
+    def _command(self, *argv: str) -> list[tuple[list[str], Mapping[str, str]]]:
+        return [([program, *argv], self.environment) for program in self.programs.values()]
+
+    def saw(self, result: Json) -> None:
+        """Note the images ``result`` attaches from the shared folders."""
+        for text in _texts(result):
+            for printed in _ATTACHED.findall(text):
+                path = Path(printed)
+                if path.is_absolute() and path.parent.resolve() in self.shared:
+                    self.shots.add(path)
+
+    def stop(self) -> None:
+        # With CUA_SOCKET set, `cua end` neither starts nor replaces a daemon.
+        socket = {"CUA_SOCKET": str(_cua(self.environment).socket)}
+        end = [([self.programs["cua"], "end"], {**self.environment, **socket})] if "cua" in self.programs else []
+        now = dict(zip(self.programs, map(_pid, _outputs([*self._command("daemon"), *end]))))
+        started = [name for name in self.programs if _started(self.found[name], now[name])]
+        _outputs([([self.programs[name], "daemon", "stop"], self.environment) for name in started])
+        if started:
+            logger.info("stopped the %s daemons this session started", ", ".join(started))
+        shutil.rmtree(self.scratch, ignore_errors=True)
+        for shot in self.shots:
+            shot.unlink(missing_ok=True)
+
+
+def _outputs(commands: Sequence[tuple[Sequence[str], Mapping[str, str]]]) -> list[str]:
+    """What each command prints, run side by side; nothing for one that fails to start or outlasts HELPER_TIMEOUT_S."""
+
+    def run(command: Sequence[str], environment: Mapping[str, str]) -> str:
+        try:
+            done = subprocess.run(
+                command,
+                env=environment,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=HELPER_TIMEOUT_S,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        return done.stdout
+
+    if not commands:
+        return []
+    with ThreadPoolExecutor(len(commands)) as pool:
+        return list(pool.map(lambda command: run(*command), commands))
+
+
+def _pid(status: str) -> str | None:
+    """The pid of the daemon a `<cli> daemon` status names; None when none answers, `?` when it does not say."""
+    if "running=no" in status:
+        return None
+    found = _PID.search(status)
+    return found[1] if found else "?"
+
+
+def _started(before: str | None, after: str | None) -> bool:
+    """Whether the session started the daemon answering now: as it began, none answered or another one did."""
+    return after not in (None, "?") and before != "?" and after != before
+
+
+def _texts(value: Json) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _texts(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _texts(item)
 
 
 def _host_cua(environment: dict[str, str]) -> dict[str, Sequence[str | Path]]:

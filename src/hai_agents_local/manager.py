@@ -12,7 +12,7 @@ from .bridge import LocalBridge
 
 logger = logging.getLogger(__name__)
 
-STOP_JOIN_TIMEOUT_S = 5.0
+STOP_JOIN_TIMEOUT_S = 15.0
 READY_TIMEOUT_S = 60.0
 
 
