@@ -1649,11 +1649,7 @@ def connections_list(
         {
             "name": name,
             "target": spec.get("url") or " ".join([spec.get("command", ""), *spec.get("args", [])]),
-            **(
-                {"description": text}
-                if (text := " ".join(str(spec["description"]).split()) if spec.get("description") else "")
-                else {}
-            ),
+            **({"description": text} if (text := " ".join(str(spec["description"]).split()) if spec.get("description") else "") else {}),
             **({"tools": reached[name]} if isinstance(reached.get(name), list) else {}),
             **({"error": str(reached[name])} if isinstance(reached.get(name), BaseException) else {}),
         }
