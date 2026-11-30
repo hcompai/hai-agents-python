@@ -221,6 +221,8 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         }
         host = {**os.environ, **environment}
         cua = shutil.which("cua", path=tools) if not self.only or "cua" in self.only else None
+        # Its real path, read before any command runs: teardown runs it unconfined.
+        cua = os.path.realpath(cua) if cua else None
         self._helpers = _Helpers(cua, host, _cua(host).state(), _shared_shots())
         resolver = self._serve_connections(environment)
         policy: CommandPolicy | None = None

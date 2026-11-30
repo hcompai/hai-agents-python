@@ -1283,7 +1283,7 @@ class TestDriverInterfaces:
         )
         (tools / "desk").chmod(0o755)
         for name in ("cua", "web"):
-            (tools / name).symlink_to(tools / "desk")
+            shutil.copy2(tools / "desk", tools / name)
         (shots / "0001.png").write_text("another session's")
         monkeypatch.setenv("HOME", str(tmp_path))
         monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
