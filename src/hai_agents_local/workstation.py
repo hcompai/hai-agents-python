@@ -120,9 +120,30 @@ STARTER_SECRETS = [
     "~/.git-credentials",
     "~/.docker/config.json",
     "~/.npmrc",
+    "~/.yarnrc",
+    "~/.yarnrc.yml",
     "~/.pypirc",
     "~/.pip",
     "~/.config/pip",
+    "~/.local/share/uv/credentials",
+    "~/.config/pypoetry/auth.toml",
+    "~/Library/Application Support/pypoetry/auth.toml",
+    "~/.cache/huggingface/token",
+    "~/.cache/huggingface/stored_tokens",
+    "~/.huggingface/token",
+    "~/.cargo/credentials",
+    "~/.cargo/credentials.toml",
+    "~/.gem/credentials",
+    "~/.local/share/gem/credentials",
+    "~/.m2/settings.xml",
+    "~/.m2/settings-security.xml",
+    "~/.gradle/gradle.properties",
+    "~/.nuget/NuGet/NuGet.Config",
+    "~/.config/NuGet/NuGet.Config",
+    "~/.composer/auth.json",
+    "~/.config/composer/auth.json",
+    "~/.config/glab-cli",
+    "~/.config/hub",
     "~/.codex",
     "~/.claude.json",
     "~/.cursor/mcp.json",
@@ -588,7 +609,7 @@ def _starter_sandbox(passed: Mapping[str, str], domains: Sequence[str] = ()) -> 
         if name not in passed and (_SECRET_NAME.search(name) or _SECRET_URL.search(value))
     )
     home, temp, macos = Path.home(), Path(tempfile.gettempdir()).resolve(), sys.platform == "darwin"
-    folders = [home / name for name in STARTER_WRITABLE if (home / name).is_dir()]
+    folders = [(home / name).resolve() for name in STARTER_WRITABLE if (home / name).is_dir()]
     # Every session keeps its own folders in the temporary one, and only macOS reads the patterns that keep them
     # unwritable: elsewhere no grant holds it.
     writable = [] if os.name == "nt" else [str(folder) for folder in folders if macos or not _holds(folder, temp)]
