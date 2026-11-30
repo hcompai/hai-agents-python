@@ -135,6 +135,7 @@ STARTER_SECRETS = [
     "~/.cargo/credentials",
     "~/.cargo/credentials.toml",
     "~/.gem/credentials",
+    "~/.bundle/config",
     "~/.local/share/gem/credentials",
     "~/.m2/settings.xml",
     "~/.m2/settings-security.xml",
@@ -246,7 +247,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             # `web` reaches Chrome over its debugging socket, outside any sandbox and without the screen.
             sandbox, require_sandbox = False, False
         if self.only:
-            self.workspace = Path.home() / "hai" / self.session_id
+            self.workspace = _sessions() / self.session_id
         elif workspace:
             self.workspace = Path(workspace).expanduser().absolute()
         else:
@@ -651,14 +652,35 @@ def _macos_folders(workspace: Path) -> tuple[list[str], list[str]]:
     home, tmp, temp = Path.home(), Path("/tmp").resolve(), Path(tempfile.gettempdir()).resolve()
     folders = [(home / name).resolve() for name in STARTER_WRITABLE if (home / name).is_dir()]
     shut = [str(temp / f"{_OWN}*"), *(str(tmp / name) for name in _HOST_TEMP)]
+    # A path, unlike a pattern, also keeps the folders on the way to it from being moved aside: here the cua daemon's.
+    shut.append(str(_cua(os.environ).log_path.resolve()))
     for folder in folders:
-        # Git and editors run what a project's settings say, as the user. Around the workspace only those settings are
-        # shut, as srt shuts the workspace's, so that its repository still commits; elsewhere all of `.git` is, since
-        # a renamed one would take its settings past a narrower pattern.
-        near = _holds(folder, workspace) or _holds(workspace, folder)
-        git = ["**/.git/**/config*", "**/.git/**/hooks"] if near else ["**/.git"]
-        shut += [str(folder / pattern) for pattern in [*git, "**/.vscode", "**/.idea"]]
+        # Editors run what a project's settings say, as the user.
+        shut += [str(folder / "**/.vscode"), str(folder / "**/.idea"), *_git_settings(folder, workspace.resolve())]
     return [*map(str, folders), str(tmp), str(temp)], shut
+
+
+def _git_settings(folder: Path, workspace: Path) -> list[str]:
+    """What keeps the repositories in `folder` from changing what git runs as the user; srt keeps the workspace's."""
+    chain = [workspace, *workspace.parents]
+    if folder not in chain:
+        # The whole of `.git`: a renamed one would take its settings past a narrower pattern.
+        return [] if _holds(workspace, folder) else [str(folder / "**/.git")]
+    shut = []
+    for above, below in zip(chain[1 : chain.index(folder) + 1], chain):
+        # The repository the workspace is in still commits: its settings are shut by paths, which keep its `.git` from
+        # being moved aside too.
+        git = above / ".git"
+        shut += [str(git / name) for name in ("config", "config.worktree", "hooks")] if git.is_dir() else [str(git)]
+        try:
+            others = {entry.resolve() for entry in above.iterdir() if entry.is_dir() and entry != git}
+        except FileNotFoundError:
+            others = set()
+        except OSError:
+            shut += [str(above / "**/.git/**/config*"), str(above / "**/.git/**/hooks")]
+        else:
+            shut += [str(other / "**/.git") for other in sorted(others - {below})]
+    return shut
 
 
 def _cua(environment: Mapping[str, str]) -> Config:

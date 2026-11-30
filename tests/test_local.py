@@ -1580,11 +1580,13 @@ class TestDriverInterfaces:
 
         monkeypatch.setenv("SOME_API_KEY", "s")
         monkeypatch.setattr(workstation, "_host_cua", lambda environment: {})
-        monkeypatch.setattr(workstation, "_sessions", lambda: tmp_path / "sessions")
-        desktop = tmp_path / "Desktop"
-        monkeypatch.setattr(workstation, "STARTER_WRITABLE", [str(desktop)])
-        subprocess.run(["git", "init", "-q", str(desktop / "repo")], check=True)
-        (desktop / "plain").mkdir()
+        desktop, documents = tmp_path / "Desktop", tmp_path / "Documents"
+        monkeypatch.setattr(workstation, "_sessions", lambda: desktop / "hai")
+        monkeypatch.setattr(workstation, "STARTER_WRITABLE", [str(desktop), str(documents)])
+        repos = [desktop / "repo", documents / "repo"]
+        for repo in repos:
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        (documents / "plain").mkdir()
         temp = Path(tempfile.gettempdir()).resolve()
         served = (
             "import socket; server = socket.create_server(('127.0.0.1', 0)); "
@@ -1598,15 +1600,17 @@ class TestDriverInterfaces:
             "token": 'test -z "$SOME_API_KEY"',
             "secrets": "! ls ~/.ssh && ! head -c 1 ~/Library/Keychains/login.keychain-db",
             "elsewhere": "! mkdir ~/hai-sandbox-escaped && ! curl -sf -m 10 https://example.com",
-            "projects": f"! git -C {desktop}/repo config core.fsmonitor x && ! mv {desktop}/repo/.git {desktop}/repo/g "
-            f"&& ! touch {desktop}/plain/.git",
+            "projects": " && ".join(
+                f"! git -C {repo} config core.fsmonitor x && ! mv {repo}/.git {repo}/g" for repo in repos
+            )
+            + f" && ! touch {documents}/plain/.git {desktop}/hai/.git",
             "host files": f"! touch /tmp/desk.hai-escaped {temp}/hai-escaped",
         }
         if sys.platform == "darwin":
-            commands["desktop"] = f"echo saved > {desktop}/plain/notes.txt"
+            commands["documents"] = f"echo saved > {documents}/plain/notes.txt"
         bridge = WorkstationBridge(
             api_key="k",
-            workspace=str(tmp_path / "sessions" / "s"),
+            workspace=str(desktop / "hai" / "s"),
             sandbox=str(tmp_path / "none.json"),
             connections=[],
         )
