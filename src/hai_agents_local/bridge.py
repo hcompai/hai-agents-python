@@ -132,6 +132,9 @@ class LocalBridge(ABC, Generic[DriverT]):
     async def interrupt_driver(self) -> None:
         """Stop run-owned work; drivers without owned processes need no special action."""
 
+    def teardown(self) -> None:
+        """Remove what serving left on this machine beside the driver."""
+
     async def run(self) -> None:
         """Serve commands until stopped; raises AuthError on a bad key, DesktopBusyError when another agent holds the desktop."""
         # An asyncio.Event binds to the loop it is first awaited on; a restarted bridge runs on a new loop.
@@ -172,6 +175,10 @@ class LocalBridge(ABC, Generic[DriverT]):
                     release()
                 except Exception:
                     logger.warning("driver teardown failed", exc_info=True)
+            try:
+                self.teardown()
+            except Exception:
+                logger.warning("bridge teardown failed", exc_info=True)
 
     async def _open_channel(self, exchange: CommandExchange) -> bool:
         """Open the command channel, retrying rate limits and transient failures with jittered backoff.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -12,7 +13,7 @@ import subprocess
 import sys
 import sysconfig
 import tempfile
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -84,6 +85,9 @@ STARTER_SECRETS = [
 ]
 _SECRET_NAME = re.compile(r"API_?KEY|ACCESS_KEY|PRIVATE_KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL", re.IGNORECASE)
 _SECRET_URL = re.compile(r"://[^/\s:@]+:[^/\s@]+@")
+# Fits in a stop's join (manager.STOP_JOIN_TIMEOUT_S) beside the interrupted command's answer.
+HELPER_TIMEOUT_S = 5.0
+_ATTACHED = re.compile(r"^@@attach[ \t]+(.+?)[ \t]*$", re.MULTILINE)
 
 
 def _workspace(session_id: str) -> Path:
@@ -181,6 +185,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         self._resolver: Resolver | None = None
         self._srt: str | None = None
         self._grants_checked = False
+        self._helpers: _Helpers | None = None
         self.connections = list(connections) if connections is not None else [] if self.only else load_connections()
         """This machine's MCP servers, served to the shell and named in the session request."""
 
@@ -227,6 +232,10 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             "WEB_SESSION": self.session_id,
             "PATH": os.pathsep.join([str(tools), path]),
         }
+        host = {**os.environ, **environment}
+        # Its real path, read before any command runs: teardown runs it unconfined.
+        ends = os.path.realpath(cua) if cua and (not self.only or "cua" in self.only) else None
+        self._helpers = _Helpers(ends, host, _cua(host).state(), _shared_shots())
         resolver = self._serve_connections(environment)
         policy: CommandPolicy | None = None
         allowed: Path | None = None
@@ -322,15 +331,20 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             folders=_screenshot_folders({**os.environ, **environment}),
         )
 
-    async def run(self) -> None:
+    def teardown(self) -> None:
+        helpers, self._helpers = self._helpers, None
         try:
-            await super().run()
+            if helpers is not None:
+                helpers.stop()
         finally:
-            await asyncio.to_thread(self._stop_connections)
+            self._stop_connections()
             for folder in (self._tools, self._starter):
                 if folder is not None:
                     folder.cleanup()
             self._tools = self._starter = None
+        if self.workspace == Path.home() / "hai" / self.session_id and any(self.workspace.glob("*")):
+            # A warning, so that it shows where nothing sets logging up: `holo`, `holo mcp`, a script.
+            logger.warning("the agent's files stay in %s", self.workspace)
 
     def _serve_connections(self, environment: dict[str, str]) -> Resolver | None:
         """Serve this machine's MCP servers to the shell's `mcporter`; None where it has none."""
@@ -410,7 +424,10 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
 
             # Exit 126 as a shell answers a program it cannot run: an error would end the session's startup probe.
             return serialize_result(ShellResult(stderr=refused, exit_code=126, execution_time=0.0)), None
-        return super()._dispatch(name, args)
+        result, error = super()._dispatch(name, args)
+        if (helpers := self._helpers) is not None:
+            helpers.saw(result)
+        return result, error
 
     def _is_expected(self, exc: Exception) -> bool:
         from hai_drivers.code_sandbox.interface import CodeSandboxRequestError
@@ -594,13 +611,65 @@ def _desk_aliases() -> list[str]:
 
 def _screenshot_folders(environment: Mapping[str, str]) -> list[Path]:
     """Where `cua`, `desk`, `web` and `holotab` save the images they attach."""
+    cua = _cua(environment)
+    return [cua.state(), cua.shots(), *_shared_shots()]
+
+
+def _shared_shots() -> list[Path]:
+    """Where `desk`, `web` and `holotab` save their images, one folder for every session on this machine."""
     from desktop_cli.common import SHOTS_DIR as desk_shots
     from hai_drivers.web.holotab.commands import SHOTS_FOLDER as holotab_shots
     from hai_drivers.web.holotab.wire import holotab_dir
     from web_cli.common import SHOTS_DIR as web_shots
 
-    cua = _cua(environment)
-    return [cua.state(), cua.shots(), desk_shots, web_shots, holotab_dir() / holotab_shots]
+    return [desk_shots, web_shots, holotab_dir() / holotab_shots]
+
+
+class _Helpers:
+    """What a session leaves on this machine beside its workspace, removed at its end: its `cua` session and images.
+
+    The `cua`, `desk` and `web` daemons serve every session of this user, so they stay; `desk` and `web` exit when idle.
+    """
+
+    def __init__(self, cua: str | None, environment: Mapping[str, str], scratch: Path, shared: Iterable[Path]) -> None:
+        self.cua, self.environment, self.scratch = cua, dict(environment), scratch
+        self.shared = {folder.resolve() for folder in shared}
+        self.shots: set[Path] = set()
+
+    def saw(self, result: Json) -> None:
+        """Note the images ``result`` attaches from the shared folders."""
+        for text in _texts(result):
+            for printed in _ATTACHED.findall(text):
+                path = Path(printed)
+                if path.is_absolute() and path.parent.resolve() in self.shared:
+                    self.shots.add(path)
+
+    def stop(self) -> None:
+        if self.cua is not None:
+            # With CUA_SOCKET set, `cua end` neither starts nor replaces a daemon.
+            socket = {"CUA_SOCKET": str(_cua(self.environment).socket)}
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                subprocess.run(
+                    [self.cua, "end"],
+                    env={**self.environment, **socket},
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    timeout=HELPER_TIMEOUT_S,
+                )
+        shutil.rmtree(self.scratch, ignore_errors=True)
+        for shot in self.shots:
+            shot.unlink(missing_ok=True)
+
+
+def _texts(value: Json) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _texts(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _texts(item)
 
 
 def _host_cua(environment: dict[str, str]) -> dict[str, Sequence[str | Path]]:
