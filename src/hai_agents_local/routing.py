@@ -234,7 +234,10 @@ class _Walk:
         options: dict[str, Any] = {}
         width = _read(env, "screenshot_max_width")
         if bridge_type is WorkstationBridge and width:
-            options["environment_variables"] = {"WEB_MAX_IMAGE_WIDTH": str(width), "DESK_MAX_IMAGE_WIDTH": str(width)}
+            # cua caps the longest side, which is the width on a landscape screen.
+            options["environment_variables"] = {
+                name: str(width) for name in ("WEB_MAX_IMAGE_WIDTH", "CUA_MAX_IMAGE_DIMENSION", "DESK_MAX_IMAGE_WIDTH")
+            }
         if kind == "web":
             options.update(self.shell, only=WEB_ONLY)
         elif bridge_type is WorkstationBridge:
