@@ -1855,6 +1855,8 @@ class TestManager:
             ("command -v desk cua click", False),
             ("git commit -m 'click the text'", False),
             ("cat > a.py <<'EOF'\ntext = 1\nclick(text)\nEOF\npython a.py", False),
+            ("echo '<<EOF'\nclick 1 2", True),
+            ("# cat <<EOF\nclick 1 2", True),
         ],
     )
     def test_only_desk_and_cua_in_front_move_the_real_input(self, command, moves):

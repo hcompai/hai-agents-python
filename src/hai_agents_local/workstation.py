@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import filecmp
 import functools
 import json
 import logging
@@ -16,7 +15,7 @@ import sys
 import sysconfig
 import tempfile
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
-from itertools import dropwhile
+from itertools import dropwhile, pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -96,7 +95,6 @@ _SECRET_URL = re.compile(r"://[^/\s:@]+:[^/\s@]+@")
 _TYPED = {"execute": "command", "submit_command": "command", "send_execution_input": "data"}
 """The commands that hand the shell text to run, by the argument that holds it."""
 _FOREGROUND = re.compile(r"\bCUA_DELIVERY=['\"]?foreground\b")
-_HEREDOC = re.compile(r"(?<!<)<<-?(?!<)\s*(['\"]?)(\w+)\1")
 _ASSIGNMENT = re.compile(r"\w+=")
 _OPERATORS = ";&|()<>\n"
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash"})
@@ -396,12 +394,14 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
 
     @functools.cached_property
     def _desk_programs(self) -> frozenset[str]:
-        """`desk` and the aliases `desk aliases` installs beside it, each by its file name and its stem."""
-        desk = _desk()
-        if desk is None:
-            return frozenset({"desk"})
-        aliases = [entry for entry in Path(desk).parent.iterdir() if _copy_of(entry, desk)]
-        return frozenset({"desk", *(alias.name for alias in aliases), *(alias.stem for alias in aliases)})
+        """`desk` and the aliases `desk aliases` installs, each by its bare name and as a Windows `.exe`."""
+        try:
+            from desktop_cli.cli.main import COMMANDS, DESK_ONLY
+        except ImportError:
+            names = {"desk"}
+        else:
+            names = {"desk", *(COMMANDS.keys() - DESK_ONLY)}
+        return frozenset({*names, *(f"{name}.exe" for name in names)})
 
     def _is_expected(self, exc: Exception) -> bool:
         from hai_drivers.code_sandbox.interface import CodeSandboxRequestError
@@ -446,13 +446,6 @@ def _cannot_run(message: str) -> tuple[Json, str | None]:
 def _desk() -> str | None:
     path = os.environ.get("PATH", os.defpath)
     return shutil.which("desk", path=os.pathsep.join([sysconfig.get_path("scripts"), path]))
-
-
-def _copy_of(entry: Path, program: str) -> bool:
-    try:
-        return filecmp.cmp(entry, program, shallow=False)
-    except OSError:
-        return False
 
 
 def _moves_input(command: str, desk: Collection[str], foreground: bool) -> bool:
@@ -505,8 +498,19 @@ def _without_heredocs(command: str) -> str:
                 ends.pop(0)
             continue
         kept.append(line)
-        ends = [match[2] for match in _HEREDOC.finditer(line)]
+        ends = _heredoc_ends(line)
     return "\n".join(kept)
+
+
+def _heredoc_ends(line: str) -> list[str]:
+    """The delimiters of the here-documents `line` opens outside its quotes and comments."""
+    lexer = shlex.shlex(line, posix=True, punctuation_chars=_OPERATORS)
+    lexer.whitespace_split = True
+    try:
+        tokens = list(lexer)
+    except ValueError:
+        return []
+    return [word.removeprefix("-") for operator, word in pairwise(tokens) if operator == "<<"]
 
 
 def _refuse_what_runs_the_session(workspace: Path, programs: Sequence[str | None]) -> None:
