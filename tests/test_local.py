@@ -1543,6 +1543,25 @@ class TestDriverInterfaces:
         assert not any(outside in ran for outside in ("web --help", "desk --help", "holotab help"))
 
     @pytest.mark.skipif(os.name == "nt", reason="the stand-in srt is a shell script")
+    def test_workstation_starts_its_sandbox_without_holotab(self, tmp_path, monkeypatch):
+        pytest.importorskip("hai_drivers.code_sandbox.local.sandbox_runtime")
+        from hai_agents_local import workstation
+
+        srt = tmp_path / "bin" / "srt"
+        srt.parent.mkdir()
+        srt.write_text('#!/bin/sh\nexec bash -c "$4"\n')
+        srt.chmod(0o755)
+        which = shutil.which
+        monkeypatch.setattr(shutil, "which", lambda name, **kw: None if name == "holotab" else which(name, **kw))
+        monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+        monkeypatch.setenv("PATH", os.pathsep.join([str(srt.parent), os.defpath]))
+        monkeypatch.setattr(workstation, "shell_sandbox", shell_sandbox)
+        monkeypatch.setattr(workstation, "_host_cua", lambda environment: {})
+        with WorkstationBridge(api_key="k", workspace=str(tmp_path / "workspace")).create_driver() as driver:
+            assert driver.execute("desk --help").success
+
+    @pytest.mark.skipif(os.name == "nt", reason="the stand-in srt is a shell script")
     def test_a_screenshot_cua_desk_web_or_holotab_saves_reaches_the_agent(self, tmp_path, monkeypatch):
         pytest.importorskip("hai_drivers.code_sandbox.local.sandbox_runtime")
         import desktop_cli.common

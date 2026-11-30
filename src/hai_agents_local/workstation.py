@@ -199,11 +199,10 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         if desk is None:
             raise ImportError(INSTALL_HINT)
         tools = os.pathsep.join([os.path.dirname(desk), path])
+        cua, web, holotab = (shutil.which(cli, path=tools) for cli in ("cua", "web", "holotab"))
         # A file on Windows only: the bash beside `git`, which is looked up there in the current folder first.
         shell = [bash()] if os.path.dirname(bash()) else []
-        _refuse_what_runs_the_session(
-            self.workspace, [desk, *(shutil.which(cli, path=tools) for cli in ("cua", "web", "holotab")), *shell]
-        )
+        _refuse_what_runs_the_session(self.workspace, [desk, cua, web, holotab, *shell])
         subprocess.run([desk, "aliases"], check=True, capture_output=True)
         logger.info("workstation workspace: %s", self.workspace)
         environment = {
@@ -248,7 +247,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             host = _host_cua(environment)
             # `web` and `desk` keep their daemon's socket in /tmp, and `web` reads Chrome's profile: the rules close both.
             # `holotab` keeps its daemon under ~/.hai/holotab and registers its host in Chrome's profile.
-            host["outside"] = [*host.get("outside", []), "web", "desk", "holotab"]
+            host["outside"] = [*host.get("outside", []), "web", "desk", *(["holotab"] if holotab else [])]
             asked = [
                 f"{does} {', '.join(what)}"
                 for does, what in (("reach", self.allowed_domains), ("write", self.writable_folders))
