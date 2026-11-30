@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import hashlib
 import json
 import logging
@@ -40,6 +41,10 @@ from hai_agents_local.transport import (
 )
 
 API_KEY = "test-key"
+
+PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+)
 
 
 class TestLocalizeAgent:
@@ -1346,6 +1351,16 @@ class TestDriverInterfaces:
         environment: dict[str, str] = {}
         assert workstation._host_cua(environment) == {"outside": ["cua"]} and not environment
 
+    def test_a_sandbox_on_macos_reaches_the_cua_daemon_by_its_resolved_socket(self, tmp_path, monkeypatch):
+        from hai_agents_local import workstation
+
+        (tmp_path / "private").mkdir()
+        (tmp_path / "tmp").symlink_to(tmp_path / "private")
+        monkeypatch.setattr(sys, "platform", "darwin")
+        monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: subprocess.CompletedProcess(args, 0))
+        environment = {"CUA_SOCKET": str(tmp_path / "tmp" / "cua.sock"), "CUA_SHOTS_DIR": str(tmp_path / "shots")}
+        assert workstation._host_cua(environment)["sockets"] == [tmp_path.resolve() / "private" / "cua.sock"]
+
     @pytest.mark.parametrize(
         "name", ["HAI_AUTO_BRIDGE", "HAI_SHELL_POLICY", "HAI_SHELL_SANDBOX", "HAI_SHELL_WORKSPACE"]
     )
@@ -1503,7 +1518,7 @@ class TestDriverInterfaces:
         assert str(tmp_path / ".config" / "hai") in json.loads(rules.read_text())["filesystem"]["denyWrite"]
 
     @pytest.mark.skipif(os.name == "nt", reason="the stand-in srt is a shell script")
-    def test_workstation_runs_a_command_made_only_of_web_outside_the_sandbox(self, tmp_path, monkeypatch):
+    def test_workstation_runs_a_command_made_only_of_web_or_desk_outside_the_sandbox(self, tmp_path, monkeypatch):
         pytest.importorskip("hai_drivers.code_sandbox.local.sandbox_runtime")
         from hai_agents_local import workstation
 
@@ -1519,7 +1534,40 @@ class TestDriverInterfaces:
         with WorkstationBridge(api_key="k", workspace=str(tmp_path / "workspace")).create_driver() as driver:
             assert driver.execute("web --version && web --help").success
             assert driver.execute("web --version | cat").success
-        assert "web --version | cat" in (ran := confined.read_text()) and "web --help" not in ran
+            assert driver.execute("desk --help").success
+        ran = confined.read_text()
+        assert "web --version | cat" in ran and "web --help" not in ran and "desk --help" not in ran
+
+    @pytest.mark.skipif(os.name == "nt", reason="the stand-in srt is a shell script")
+    def test_a_screenshot_cua_desk_or_web_saves_reaches_the_agent(self, tmp_path, monkeypatch):
+        pytest.importorskip("hai_drivers.code_sandbox.local.sandbox_runtime")
+        import desktop_cli.common
+        import web_cli.common
+
+        from hai_agents_local import workstation
+
+        srt = tmp_path / "bin" / "srt"
+        srt.parent.mkdir()
+        srt.write_text('#!/bin/sh\nexec bash -c "$4"\n')
+        srt.chmod(0o755)
+        monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+        monkeypatch.setenv("PATH", os.pathsep.join([str(srt.parent), os.defpath]))
+        monkeypatch.setenv("CUA_SHOTS_DIR", str(tmp_path / "cua"))
+        monkeypatch.setattr(workstation, "shell_sandbox", shell_sandbox)
+        monkeypatch.setattr(workstation, "_host_cua", lambda environment: {})
+        monkeypatch.setattr(desktop_cli.common, "SHOTS_DIR", tmp_path / "desk")
+        monkeypatch.setattr(web_cli.common, "SHOTS_DIR", tmp_path / "web")
+        shots = [tmp_path / tool / "0001.png" for tool in ("cua", "desk", "web")]
+        for shot in shots:
+            shot.parent.mkdir(exist_ok=True)
+            shot.write_bytes(PNG)
+        with WorkstationBridge(api_key="k", workspace=str(tmp_path / "workspace")).create_driver() as driver:
+            attached = [
+                [*driver.submit_command(request_id=shot.parent.name, command=f"echo '@@attach {shot}'").attachments]
+                for shot in shots
+            ]
+        assert attached == [[str(shot)] for shot in shots]
 
     @pytest.mark.skipif(
         shutil.which("srt") is None, reason="needs Anthropic's sandbox-runtime on PATH, and the network"
