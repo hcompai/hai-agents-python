@@ -295,6 +295,10 @@ def _registry(monkeypatch, agents: dict | None = None, environments: dict | None
 
 
 class TestAutoStart:
+    @pytest.fixture(autouse=True)
+    def _workspace_outside_the_sdk(self, monkeypatch, tmp_path):
+        monkeypatch.chdir(tmp_path)
+
     def test_create_session_starts_bridges_and_stamps_matching_session_ids(self, monkeypatch):
         monkeypatch.setattr("hai_agents.client._LocalRuntimeAccess.auto_bridges", True)
         started: list = []
@@ -1471,20 +1475,26 @@ class TestDriverInterfaces:
 
     @pytest.mark.skipif(os.name == "nt", reason="a link needs a privilege there")
     def test_a_workspace_that_holds_what_runs_the_session_is_refused_before_anything_runs(self, tmp_path, monkeypatch):
+        from hai_agents_local import workstation
+
         monkeypatch.setattr(subprocess, "run", lambda *_, **__: pytest.fail("ran a program the agent could rewrite"))
+        monkeypatch.setattr(workstation, "_pinned_sandbox_runtime", lambda: pytest.fail("downloaded srt first"))
+        monkeypatch.setenv("PATH", os.defpath)
         refused = pytest.raises(ValueError, match="runs this session and is in")
+        sandbox = str(tmp_path / "none.json")
         project = Path(sys.prefix).parent
         # The second spelling opens the same folder on a disk that ignores letter case.
         for spelled in filter(os.path.exists, [str(project), str(project).swapcase()]):
             with refused:
                 WorkstationBridge(api_key="k", workspace=spelled).create_driver()
+            with refused:
+                WorkstationBridge(api_key="k", workspace=spelled, sandbox=sandbox).preflight()
         srt = tmp_path / "project" / "node_modules" / ".bin" / "srt"
         srt.parent.mkdir(parents=True)
         srt.write_text("#!/bin/sh\n")
         srt.chmod(0o755)
         (tmp_path / "bin").mkdir()
         (tmp_path / "bin" / "srt").symlink_to(srt)
-        sandbox = str(tmp_path / "none.json")
         for folder in (srt.parent, tmp_path / "bin"):
             monkeypatch.setenv("PATH", os.pathsep.join([str(folder), os.defpath]))
             with refused:

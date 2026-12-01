@@ -191,6 +191,8 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
 
     def preflight(self) -> None:
         _keep_off_path(self.workspace, ["srt"] if self.sandbox else [])
+        # Before `srt` downloads, so that a session this refuses does not wait for it first.
+        _refuse_what_runs_the_session(self.workspace, [])
         self._sandbox_runtime()
         if sys.platform == "darwin" and not self.only and not self._grants_checked:
             missing = missing_macos_input_permissions(prompt=True, install_hint=INSTALL_HINT)
