@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import json
 import logging
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import sysconfig
 import tempfile
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from itertools import dropwhile, pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -36,6 +39,12 @@ logger = logging.getLogger(__name__)
 
 INSTALL_HINT = "A desktop with a shell requires extra deps. Install with: pip install 'hai-agents[shell]'"
 COMMAND_REFUSED = "command_refused"
+DESKTOP_BUSY = (
+    "another agent is using this machine's mouse and keyboard: drive apps with `cua` in the background, "
+    "or retry once that agent is done"
+)
+CLAIM_IDLE_S = 60.0
+"""How long a session keeps the mouse and keyboard after its last command that moves them."""
 SANDBOX_HINT = (
     "Anthropic's sandbox-runtime confines shell commands to the workspace. macOS downloads it on the first session; "
     "elsewhere: npm install -g --omit=optional @anthropic-ai/sandbox-runtime (needs Node 22.12 or later), "
@@ -88,6 +97,18 @@ _SECRET_URL = re.compile(r"://[^/\s:@]+:[^/\s@]+@")
 # Fits in a stop's join (manager.STOP_JOIN_TIMEOUT_S) beside the interrupted command's answer.
 HELPER_TIMEOUT_S = 5.0
 _ATTACHED = re.compile(r"^@@attach[ \t]+(.+?)[ \t]*$", re.MULTILINE)
+_TYPED = {"execute": "command", "submit_command": "command", "send_execution_input": "data"}
+"""The commands that hand the shell text to run, by the argument that holds it."""
+_FOREGROUND = re.compile(r"\bCUA_DELIVERY=['\"]?foreground\b")
+_ASSIGNMENT = re.compile(r"\w+=")
+_NUMBER = re.compile(r"\d+(\.\d+)?[smhd]?")
+_BACKTICKS = re.compile(r"`([^`]*)`")
+_OPERATORS = ";&|()<>\n"
+_SHELLS = frozenset({"sh", "bash", "zsh", "dash"})
+_BEFORE_PROGRAM = frozenset(
+    "! { if then elif else do while until env exec nohup time xargs sudo command nice timeout stdbuf caffeinate".split()
+)
+_READS_THE_SCREEN = frozenset({"screenshot", "settle", "zoom", "show", "windows", "pointer", "coords"})
 
 
 def _workspace(session_id: str) -> Path:
@@ -103,6 +124,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
     environment_kind = "workstation"
     environment = {"kind": "desktop", "mode": {"type": "shell"}}
     drives_desktop = True
+    claims_desktop_on_input = True
 
     def __init__(
         self,
@@ -422,14 +444,31 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         if self.only and name == "approve_command":
             return None, f"this machine approves no command: it runs only {_named(self.only)}"
         if self.only and name == "execute" and (refused := _Only(self.only).refusal(args.get("command", ""))):
-            from hai_drivers.code_sandbox.interface import ShellResult
-
-            # Exit 126 as a shell answers a program it cannot run: an error would end the session's startup probe.
-            return serialize_result(ShellResult(stderr=refused, exit_code=126, execution_time=0.0)), None
-        result, error = super()._dispatch(name, args)
+            return _cannot_run(refused)
+        moves = self._moves_input(name, args)
+        if moves and not self._desktop.try_acquire():
+            logger.info("refused a command that moves the mouse and keyboard: another process drives them")
+            return _cannot_run(DESKTOP_BUSY) if name == "execute" else (None, DESKTOP_BUSY)
+        try:
+            result, error = super()._dispatch(name, args)
+        finally:
+            if moves:
+                self._desktop.release_after(CLAIM_IDLE_S)
         if (helpers := self._helpers) is not None:
             helpers.saw(result)
         return result, error
+
+    def _moves_input(self, name: str, args: Mapping[str, Any]) -> bool:
+        """Whether the shell text the command hands over may move this machine's real mouse or keyboard."""
+        if not self.drives_desktop or name not in _TYPED:
+            return False
+        foreground = {**os.environ, **self.environment_variables}.get("CUA_DELIVERY") == "foreground"
+        return _moves_input(str(args.get(_TYPED[name]) or ""), self._desk_actions, foreground)
+
+    @functools.cached_property
+    def _desk_actions(self) -> frozenset[str]:
+        """The `desk` commands that move the mouse or keyboard, each also on the shell's PATH by its own name."""
+        return frozenset(_desk_aliases()) - _READS_THE_SCREEN
 
     def _is_expected(self, exc: Exception) -> bool:
         from hai_drivers.code_sandbox.interface import CodeSandboxRequestError
@@ -462,6 +501,98 @@ class _Only:
 
 def _named(programs: Iterable[str]) -> str:
     return " and ".join(f"`{program}`" for program in sorted(programs))
+
+
+def _cannot_run(message: str) -> tuple[Json, str | None]:
+    from hai_drivers.code_sandbox.interface import ShellResult
+
+    # Exit 126 as a shell answers a program it cannot run: an error would end the session's startup probe.
+    return serialize_result(ShellResult(stderr=message, exit_code=126, execution_time=0.0)), None
+
+
+def _moves_input(command: str, desk: Collection[str], foreground: bool) -> bool:
+    """Whether `command` calls one of the `desk` commands in `desk`, alone or after `desk`, or `cua` in front."""
+    foreground = foreground or bool(_FOREGROUND.search(command))
+    for words in _calls(command):
+        program = Path(words[0]).name.removesuffix(".exe")
+        if program == "desk":
+            program = words[1] if len(words) > 1 else ""
+        if program in desk or (program == "cua" and (foreground or "--foreground" in words[1:])):
+            return True
+    return False
+
+
+def _calls(command: str) -> Iterator[list[str]]:
+    """Each simple command `command` runs, as its words from the program on, reading into `$(...)`, eval and sh -c."""
+    command = _BACKTICKS.sub(r"$(\1)", _without_heredocs(command))
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=_OPERATORS)
+    lexer.whitespace, lexer.whitespace_split, lexer.commenters = " \t", True, ""
+    try:
+        tokens = list(lexer)
+    except ValueError:
+        tokens = command.split()
+    words: list[str] = []
+    redirected = False
+    for token in [*tokens, "\n"]:
+        if redirected:
+            redirected = False
+        elif not token or token.strip(_OPERATORS):
+            words.append(token)
+            if "$(" in token and token != command:
+                yield from _calls(token)
+        elif "<" in token or ">" in token:
+            redirected = True
+        else:
+            if call := _program(words):
+                yield call
+                program = Path(call[0]).name
+                flag = next((i for i, word in enumerate(call[1:-1], 1) if re.fullmatch(r"-\w*c", word)), None)
+                if program in _SHELLS and flag is not None:
+                    yield from _calls(call[flag + 1])
+                elif program == "eval":
+                    yield from _calls(" ".join(call[1:]))
+            words = []
+
+
+def _program(words: list[str]) -> list[str]:
+    """`words` from the program on, past the keywords, assignments and wrappers that run it."""
+    call = list(dropwhile(_before_program, words))
+    if any(word == "command" and option in ("-v", "-V") for word, option in pairwise(words[: len(words) - len(call)])):
+        return []
+    return call
+
+
+def _before_program(word: str) -> bool:
+    return (
+        Path(word).name in _BEFORE_PROGRAM
+        or word.startswith("-")
+        or bool(_ASSIGNMENT.match(word) or _NUMBER.fullmatch(word))
+    )
+
+
+def _without_heredocs(command: str) -> str:
+    """`command` without the bodies of its here-documents, which are data and not commands."""
+    kept: list[str] = []
+    ends: list[str] = []
+    for line in command.split("\n"):
+        if ends:
+            if line.strip() == ends[0]:
+                ends.pop(0)
+            continue
+        kept.append(line)
+        ends = _heredoc_ends(line)
+    return "\n".join(kept)
+
+
+def _heredoc_ends(line: str) -> list[str]:
+    """The delimiters of the here-documents `line` opens outside its quotes and comments."""
+    lexer = shlex.shlex(line, posix=False, punctuation_chars=_OPERATORS)
+    lexer.whitespace_split = True
+    try:
+        tokens = list(lexer)
+    except ValueError:
+        return []
+    return [word.removeprefix("-").strip("'\"") for operator, word in pairwise(tokens) if operator == "<<"]
 
 
 def _refuse_what_runs_the_session(workspace: Path, programs: Sequence[str | None]) -> None:
