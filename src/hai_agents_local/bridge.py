@@ -77,7 +77,10 @@ class LocalBridge(ABC, Generic[DriverT]):
     verify_runtime: bool = False
     """Reject responses not HMAC-proven with api_key; requires api_key to be the local runtime's token string."""
     drives_desktop: bool = False
-    """Holds the machine-wide desktop claim while serving, so two agents never share one mouse."""
+    """Moves this machine's mouse and keyboard: arms the kill switch and takes the machine-wide desktop claim, so two
+    agents never share one mouse."""
+    claims_desktop_on_input: ClassVar[bool] = False
+    """Holds the desktop claim only around the commands that move the real input; else for as long as it serves."""
     connections: Sequence[Connection] = ()
     """The MCP servers this bridge serves to the agent's shell, named in the session request."""
 
@@ -104,6 +107,7 @@ class LocalBridge(ABC, Generic[DriverT]):
         self.on_crash: Callable[[], None] | None = None
         self._driver: DriverT | None = None
         self._stop_event = asyncio.Event()
+        self._desktop = DesktopClaim()
         self._results: OrderedDict[str, tuple[Json, str | None]] = OrderedDict()
 
     def preflight(self) -> None:
@@ -136,17 +140,17 @@ class LocalBridge(ABC, Generic[DriverT]):
         """Remove what serving left on this machine beside the driver."""
 
     async def run(self) -> None:
-        """Serve commands until stopped; raises AuthError on a bad key, DesktopBusyError when another agent holds the desktop."""
+        """Serve commands until stopped; raises AuthError on a bad key, DesktopBusyError when the desktop is taken at start."""
         # An asyncio.Event binds to the loop it is first awaited on; a restarted bridge runs on a new loop.
         self._stop_event = asyncio.Event()
-        claim = DesktopClaim() if self.drives_desktop else None
-        if claim is not None and not await claim.acquire(self._stop_event):
+        self._desktop = DesktopClaim()
+        at_start = self.drives_desktop and not self.claims_desktop_on_input
+        if at_start and not await self._desktop.acquire(self._stop_event):
             return
         try:
             await self._serve()
         finally:
-            if claim is not None:
-                claim.release()
+            self._desktop.release()
 
     async def _serve(self) -> None:
         options: dict[str, Any] = {

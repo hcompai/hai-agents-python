@@ -359,8 +359,9 @@ given by name. `client.auto_bridges = False` leaves both out, for a worker that 
 longer read, and a session fails while it is set.
 
 One agent drives this machine's desktop at a time: a second process asking for a desktop bridge fails fast instead of
-sharing the mouse. `holo local stop` stops every local turn on the machine; so does a double Esc
-once `hai_agents_local.killswitch.arm_esc_listener()` is armed (macOS, Windows, and X11 Linux).
+sharing the mouse. Shell sessions run side by side, and a command of one that moves the mouse is refused while another
+moved it within the last minute. `holo local stop` stops every local turn on the machine; a double Esc, once
+`hai_agents_local.killswitch.arm_esc_listener()` is armed (macOS, Windows, and X11 Linux), stops those moving the mouse.
 
 ### Code on this machine
 
