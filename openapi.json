@@ -5068,7 +5068,7 @@
           "Usage"
         ],
         "summary": "Get Usage",
-        "description": "Usage of the current billing period: the caller's (``me``) or every member's (``members``, owners only).",
+        "description": "Usage of a billing period (``period`` 0 is the current one): the caller or, for owners, every member.",
         "operationId": "get_usage_api_v2_usage_get",
         "security": [
           {
@@ -5103,6 +5103,18 @@
                 }
               ],
               "title": "Client"
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 12,
+              "minimum": 0,
+              "default": 0,
+              "title": "Period"
             }
           }
         ],
@@ -8618,6 +8630,42 @@
         "title": "CatalogRevisionRef",
         "description": "A catalog skill or environment at the revision a session ran."
       },
+      "ClientUsage": {
+        "properties": {
+          "runs": {
+            "type": "integer",
+            "title": "Runs"
+          },
+          "tokens": {
+            "type": "integer",
+            "title": "Tokens"
+          },
+          "cost_usd_estimate": {
+            "type": "number",
+            "title": "Cost Usd Estimate"
+          },
+          "client": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client"
+          }
+        },
+        "type": "object",
+        "required": [
+          "runs",
+          "tokens",
+          "cost_usd_estimate",
+          "client"
+        ],
+        "title": "ClientUsage",
+        "description": "Usage of one product (``client_name``); ``None`` groups runs without a client."
+      },
       "ConnectedServer": {
         "properties": {
           "name": {
@@ -9675,6 +9723,13 @@
             },
             "type": "array",
             "title": "Members"
+          },
+          "clients": {
+            "items": {
+              "$ref": "#/components/schemas/ClientUsage"
+            },
+            "type": "array",
+            "title": "Clients"
           }
         },
         "type": "object",
@@ -9683,10 +9738,11 @@
           "window_end",
           "client",
           "totals",
-          "members"
+          "members",
+          "clients"
         ],
         "title": "MembersUsage",
-        "description": "The org's usage in the current billing period, split by member."
+        "description": "The org's usage in a billing period, split by member."
       },
       "MemoryConfig": {
         "properties": {
@@ -10069,6 +10125,13 @@
             },
             "type": "array",
             "title": "Daily"
+          },
+          "clients": {
+            "items": {
+              "$ref": "#/components/schemas/ClientUsage"
+            },
+            "type": "array",
+            "title": "Clients"
           }
         },
         "type": "object",
@@ -10077,10 +10140,11 @@
           "window_end",
           "client",
           "totals",
-          "daily"
+          "daily",
+          "clients"
         ],
         "title": "MyUsage",
-        "description": "The caller's own usage in the current billing period."
+        "description": "The caller's own usage in a billing period."
       },
       "ObservationEvent": {
         "properties": {

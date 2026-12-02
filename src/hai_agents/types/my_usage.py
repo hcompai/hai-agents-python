@@ -5,13 +5,14 @@ import typing
 
 import pydantic
 from ..core.pydantic_utilities import IS_PYDANTIC_V2, UniversalBaseModel
+from .client_usage import ClientUsage
 from .usage_day import UsageDay
 from .usage_totals import UsageTotals
 
 
 class MyUsage(UniversalBaseModel):
     """
-    The caller's own usage in the current billing period.
+    The caller's own usage in a billing period.
     """
 
     window_start: dt.datetime
@@ -19,6 +20,7 @@ class MyUsage(UniversalBaseModel):
     client: typing.Optional[str] = None
     totals: UsageTotals
     daily: typing.List[UsageDay]
+    clients: typing.List[ClientUsage]
 
     if IS_PYDANTIC_V2:
         model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)  # type: ignore # Pydantic v2
