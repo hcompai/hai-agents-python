@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `holo compact SESSION_ID` and `/compact` in chat request context compaction without starting another turn. `holo memories` lists, reads, creates, updates and deletes persistent notes, with explicit retention and piped text input.
+
 - `memory` on agents: `{"namespace": "..."}` gives the agent notes that later sessions can read. Agents in the same organization share notes when they use the same namespace.
 
 - A desktop in `shell` mode reaches the MCP servers in `~/.config/hai/mcp.json` (Cursor's `mcpServers` format) with `mcporter` in its shell. Their keys, `${VAR}` filled from the environment or `~/.config/hai/.env`, stay in this process: it serves each server on a loopback port the sandbox opens for it alone, and the sandbox reads neither the file nor the variables it names. A session the client serves names them, never their keys, in its request's `connections`, so the agent knows them from its first step. `holo connections` lists, checks, adds and imports them from Cursor or Claude. The `shell` extra now brings `mcp`.
