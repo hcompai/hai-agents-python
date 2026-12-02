@@ -1641,7 +1641,8 @@ class TestDriverInterfaces:
         monkeypatch.setattr(workstation, "shell_sandbox", shell_sandbox)
         monkeypatch.setattr(workstation, "_host_cua", lambda environment: {})
         monkeypatch.setattr(tempfile, "tempdir", str(workspace))
-        with WorkstationBridge(api_key="k", workspace=str(workspace)).create_driver() as driver:
+        bridge = WorkstationBridge(api_key="k", workspace=str(workspace))
+        with bridge.create_driver() as driver:
             rules = Path(driver.execute('echo "$SRT_SETTINGS"').stdout.strip())
         assert str(tmp_path / ".config" / "hai") in json.loads(rules.read_text())["filesystem"]["denyWrite"]
 
@@ -1688,7 +1689,8 @@ class TestDriverInterfaces:
         monkeypatch.setenv("PATH", os.pathsep.join([str(srt.parent), os.defpath]))
         monkeypatch.setattr(workstation, "shell_sandbox", shell_sandbox)
         monkeypatch.setattr(workstation, "_host_cua", lambda environment: {})
-        with WorkstationBridge(api_key="k", workspace=str(tmp_path / "workspace")).create_driver() as driver:
+        bridge = WorkstationBridge(api_key="k", workspace=str(tmp_path / "workspace"))
+        with bridge.create_driver() as driver:
             assert driver.execute("desk --help").success
 
     @pytest.mark.skipif(os.name == "nt", reason="the stand-in srt is a shell script")
@@ -1716,7 +1718,8 @@ class TestDriverInterfaces:
         for shot in shots:
             shot.parent.mkdir(parents=True, exist_ok=True)
             shot.write_bytes(PNG)
-        with WorkstationBridge(api_key="k", workspace=str(tmp_path / "workspace")).create_driver() as driver:
+        bridge = WorkstationBridge(api_key="k", workspace=str(tmp_path / "workspace"))
+        with bridge.create_driver() as driver:
             attached = [
                 [*driver.submit_command(request_id=shot.parent.name, command=f"echo '@@attach {shot}'").attachments]
                 for shot in shots
