@@ -42,6 +42,52 @@ def test_bump_writes_nothing_when_a_stamp_is_out_of_step(tmp_path):
     assert {relative: (tmp_path / relative).read_text() for relative in bump_version["STAMPS"]} == before
 
 
+def test_minor_release_updates_every_stamp(tmp_path):
+    _copy_stamped_files(tmp_path)
+    major, minor, _ = map(int, bump_version["current"](tmp_path).split("."))
+    target = f"{major}.{minor + 1}.0"
+
+    assert bump_version["bump"](tmp_path, target) == target
+    for relative, patterns in bump_version["STAMPS"].items():
+        assert all(
+            [stamp for _, stamp, _ in pattern.findall((tmp_path / relative).read_text())] == [target]
+            for pattern in patterns
+        ), relative
+
+
+@pytest.mark.parametrize("target", ["nope", "1.8", "0.0.0"])
+def test_invalid_release_target_writes_nothing(tmp_path, target):
+    _copy_stamped_files(tmp_path)
+    before = {relative: (tmp_path / relative).read_text() for relative in bump_version["STAMPS"]}
+
+    with pytest.raises(SystemExit, match="release version must"):
+        bump_version["bump"](tmp_path, target)
+
+    assert {relative: (tmp_path / relative).read_text() for relative in bump_version["STAMPS"]} == before
+
+
+def test_later_merges_keep_the_staged_minor_until_it_releases(tmp_path):
+    _copy_stamped_files(tmp_path)
+    config = "-c user.name=t -c user.email=t@t -c commit.gpgsign=false".split()
+
+    def git(*args):
+        subprocess.run(["git", *config, *args], cwd=tmp_path, check=True, capture_output=True)
+
+    old = bump_version["current"](tmp_path)
+    major, minor, _ = map(int, old.split("."))
+    target = f"{major}.{minor + 1}.0"
+    git("init", "-q")
+    bump_version["bump"](tmp_path, target)
+    git("add", ".")
+    git("commit", "-qm", "stage minor")
+    git("update-ref", "refs/remotes/origin/release/next", "HEAD")
+    _copy_stamped_files(tmp_path)
+
+    assert bump_version["bump"](tmp_path) == target
+    # Once that version is on main, the stale release branch must not repeat it.
+    assert bump_version["bump"](tmp_path) == f"{major}.{minor + 1}.1"
+
+
 def test_only_changes_to_the_wheel_call_for_a_release(tmp_path):
     config = "-c user.name=t -c user.email=t@t -c commit.gpgsign=false -c tag.gpgsign=false".split()
 
