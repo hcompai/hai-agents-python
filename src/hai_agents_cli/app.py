@@ -71,6 +71,7 @@ app = typer.Typer(
 sessions_app = typer.Typer(no_args_is_help=True, help="Inspect and steer sessions.")
 agents_app = typer.Typer(no_args_is_help=True, help="Browse available agents.")
 skills_app = typer.Typer(no_args_is_help=True, help="Browse available skills.")
+memories_app = typer.Typer(no_args_is_help=True, help="Manage persistent notes shared by your organization's agents.")
 mcp_app = typer.Typer()
 connections_app = typer.Typer(help="Manage the MCP servers agents reach from a shell on this machine.")
 local_app = typer.Typer(
@@ -287,7 +288,7 @@ WORKSPACE_HELP = (
     "Folder an agent in shell mode works in. Default: the current folder; from your home folder, ~/hai/<session id>."
 )
 NO_SANDBOX_HELP = "Run an agent in shell mode's commands outside the sandbox, as you."
-COMMAND_NAMES = frozenset({"new", "clear", "agent", "live", "share", "help", "exit", "quit"})
+COMMAND_NAMES = frozenset({"new", "clear", "compact", "agent", "live", "share", "help", "exit", "quit"})
 EXAMPLE_TASKS = {
     False: "Find the top 3 stories on Hacker News and their URLs",
     True: "Open Calculator and compute 15% of 240",
@@ -530,6 +531,7 @@ class _Conversation:
         rows = [
             ("/new [task]", "end this session; start fresh, optionally with a task"),
             ("/retry", "run the session's first task again, fresh"),
+            ("/compact", "summarize this session's context without starting a turn"),
             ("/agent [name]", "switch agent and save it as the default"),
         ]
         if not self.local:
@@ -827,6 +829,16 @@ class _Conversation:
                 ui.error(err_console, "no session yet", fix="send a task first")
         elif name == "share":
             self._share()
+        elif name == "compact":
+            if self.session is None:
+                ui.error(err_console, "no session yet", fix="send a task first")
+            else:
+                try:
+                    self.client.sessions.compact_session(self.session.id)
+                except Exception as exc:
+                    ui.error(err_console, str(exc))
+                else:
+                    ui.ok(err_console, "compaction requested")
         elif name == "retry":
             if self._task is None:
                 ui.error(err_console, "nothing to retry yet", fix="send a task first")
@@ -1213,6 +1225,21 @@ def send(
     except Exception as exc:
         _raise_cli_error(exc)
     _print_ack("sent", state.json_output)
+
+
+@app.command("compact")
+@sessions_app.command("compact")
+def compact(
+    ctx: typer.Context, session_id: str = typer.Argument(..., help="Session whose context to summarize.")
+) -> None:
+    """Request context compaction without starting a turn; completion arrives in session events."""
+    state = _state(ctx)
+    client = _client(state)
+    try:
+        client.sessions.compact_session(session_id)
+    except Exception as exc:
+        _raise_cli_error(exc)
+    _print_ack("compaction requested", state.json_output)
 
 
 @sessions_app.command("share")
@@ -1854,7 +1881,118 @@ def _arm_kill_switch(bridge: Any) -> Any:
     return listener
 
 
+@memories_app.command("list")
+def list_memories(
+    ctx: typer.Context,
+    namespace: str | None = typer.Option(None, "--namespace", help="Exact namespace filter."),
+    key: str | None = typer.Option(None, "--key", help="Match part of a key, ignoring case."),
+    search: str | None = typer.Option(None, "--search", help="Search keys and values, ignoring case."),
+    page: int = typer.Option(1, "--page", min=1),
+    size: int = typer.Option(10, "--size", min=1, max=1000),
+) -> None:
+    """List notes in the hosted memory store."""
+    state = _state(ctx)
+    client = _client(state)
+    try:
+        result = client.memories.list_memories(namespace=namespace, key=key, search=search, page=page, size=size)
+    except Exception as exc:
+        _raise_cli_error(exc)
+    if state.json_output:
+        _print_json(result)
+        return
+    table = Table(Column("ID", min_width=36, no_wrap=True), "Namespace", "Key", "Value")
+    for item in result.items:
+        preview = " ".join(item.value.split())
+        if len(preview) > 80:
+            preview = preview[:77] + "..."
+        table.add_row(item.id, Text(item.namespace), Text(item.key), Text(preview))
+    console.print(table)
+
+
+@memories_app.command("get")
+def get_memory(ctx: typer.Context, memory_id: str = typer.Argument(...)) -> None:
+    """Read a note, including its full value and retention, as JSON."""
+    client = _client(_state(ctx))
+    try:
+        result = client.memories.get_memory(memory_id)
+    except Exception as exc:
+        _raise_cli_error(exc)
+    _print_json(result)
+
+
+def _memory_retention(expires_in: int | None, forever: bool) -> dict[str, Any]:
+    if expires_in is not None and forever:
+        raise typer.BadParameter("choose either --expires-in or --forever")
+    if forever:
+        return {"delete_after_min": None}
+    return {} if expires_in is None else {"delete_after_min": expires_in}
+
+
+def _memory_value(value: str) -> str:
+    if value != "-":
+        return value
+    if sys.stdin.isatty():
+        raise typer.BadParameter("pipe the note's value to stdin when VALUE is -")
+    return sys.stdin.read()
+
+
+@memories_app.command("set")
+def set_memory(
+    ctx: typer.Context,
+    namespace: str = typer.Argument(...),
+    key: str = typer.Argument(...),
+    value: str = typer.Argument(..., help="Note text, or - to read stdin."),
+    expires_in: int | None = typer.Option(None, "--expires-in", min=1, help="Expire after this many minutes."),
+    forever: bool = typer.Option(False, "--forever", help="Keep until deleted; otherwise use account retention."),
+) -> None:
+    """Create or replace a note by namespace and key. Each write resets retention."""
+    retention, value = _memory_retention(expires_in, forever), _memory_value(value)
+    client = _client(_state(ctx))
+    try:
+        result = client.memories.create_memory(namespace=namespace, key=key, value=value, **retention)
+    except Exception as exc:
+        _raise_cli_error(exc)
+    _print_json(result)
+
+
+@memories_app.command("update")
+def update_memory(
+    ctx: typer.Context,
+    memory_id: str = typer.Argument(...),
+    value: str = typer.Argument(..., help="Replacement text, or - to read stdin."),
+    expires_in: int | None = typer.Option(None, "--expires-in", min=1, help="Expire after this many minutes."),
+    forever: bool = typer.Option(False, "--forever", help="Keep until deleted; otherwise use account retention."),
+) -> None:
+    """Replace a note's value by ID. Each write resets retention."""
+    retention, value = _memory_retention(expires_in, forever), _memory_value(value)
+    client = _client(_state(ctx))
+    try:
+        result = client.memories.update_memory(memory_id, value=value, **retention)
+    except Exception as exc:
+        _raise_cli_error(exc)
+    _print_json(result)
+
+
+@memories_app.command("delete")
+def delete_memory(
+    ctx: typer.Context,
+    memory_id: str = typer.Argument(...),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Skip the confirmation prompt."),
+) -> None:
+    """Delete one note by ID."""
+    state = _state(ctx)
+    if not yes and sys.stdin.isatty():
+        typer.confirm(f"Delete memory {memory_id}?", abort=True)
+    client = _client(state)
+    try:
+        client.memories.delete_memory(memory_id)
+    except Exception as exc:
+        _raise_cli_error(exc)
+    _print_ack("deleted", state.json_output)
+
+
 app.add_typer(sessions_app, name="sessions")
+app.add_typer(memories_app, name="memories")
 app.add_typer(agents_app, name="agents")
 app.add_typer(skills_app, name="skills")
 app.add_typer(mcp_app, name="mcp")
