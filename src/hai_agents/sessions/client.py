@@ -69,6 +69,7 @@ class SessionsClient:
         sort: typing.Optional[
             typing.Union[ListSessionsRequestSortItem, typing.Sequence[ListSessionsRequestSortItem]]
         ] = None,
+        metadata: typing.Optional[typing.Dict[str, str]] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> PageSessionSummary:
         """
@@ -115,6 +116,9 @@ class SessionsClient:
         sort : typing.Optional[typing.Union[ListSessionsRequestSortItem, typing.Sequence[ListSessionsRequestSortItem]]]
             Sort by field
 
+        metadata : typing.Optional[typing.Dict[str, str]]
+            Only sessions whose metadata has each given key set to the given value, e.g. `metadata[env]=prod&metadata[team]=search`. Matching is exact.
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -149,6 +153,7 @@ class SessionsClient:
             page=page,
             size=size,
             sort=sort,
+            metadata=metadata,
             request_options=request_options,
         )
         return _response.data
@@ -171,6 +176,7 @@ class SessionsClient:
         queue: typing.Optional[bool] = OMIT,
         group_id: typing.Optional[str] = OMIT,
         parent_session_id: typing.Optional[str] = OMIT,
+        metadata: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
         overrides: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> Session:
@@ -223,6 +229,9 @@ class SessionsClient:
         parent_session_id : typing.Optional[str]
             Id of the parent session, when this is a child run.
 
+        metadata : typing.Optional[typing.Dict[str, typing.Any]]
+            Metadata to store with the session.
+
         overrides : typing.Optional[typing.Dict[str, typing.Any]]
             Per-run overrides applied to the resolved request, keyed by a dotted path. List members are selected with an explicit [field=value] clause, e.g. {"agent.environments[kind=web].start_url": "https://bing.com"}. Each value must match the type of the field its path targets.
 
@@ -261,6 +270,7 @@ class SessionsClient:
             queue=queue,
             group_id=group_id,
             parent_session_id=parent_session_id,
+            metadata=metadata,
             overrides=overrides,
             request_options=request_options,
         )
@@ -690,6 +700,35 @@ class SessionsClient:
         _response = self._raw_client.resume_session(id, request_options=request_options)
         return _response.data
 
+    def compact_session(self, id: str, *, request_options: typing.Optional[RequestOptions] = None) -> None:
+        """
+        Compact the session context without starting a turn.
+
+        Parameters
+        ----------
+        id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        None
+
+        Examples
+        --------
+        from hai_agents import Client
+
+        client = Client(
+            api_key="YOUR_API_KEY",
+        )
+        client.sessions.compact_session(
+            id="id",
+        )
+        """
+        _response = self._raw_client.compact_session(id, request_options=request_options)
+        return _response.data
+
     def force_session_answer(self, id: str, *, request_options: typing.Optional[RequestOptions] = None) -> None:
         """
         Ask the agent to emit a final answer on its next step.
@@ -831,7 +870,8 @@ class SessionsClient:
         Judge a finished session's browser end state with a completion probe.
 
         The session must have been created with `capture_end_state`. Answers 409 with `Retry-After` while the session
-        runs or its browser is still closing, which takes up to two minutes after the session ends.
+        runs or its browser is still closing, which takes up to two minutes after the session ends. A session
+        cancelled after it answered is judged, so cancel one that sits idle on its answer to have it judged.
 
         Parameters
         ----------
@@ -1090,6 +1130,7 @@ class AsyncSessionsClient:
         sort: typing.Optional[
             typing.Union[ListSessionsRequestSortItem, typing.Sequence[ListSessionsRequestSortItem]]
         ] = None,
+        metadata: typing.Optional[typing.Dict[str, str]] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> PageSessionSummary:
         """
@@ -1136,6 +1177,9 @@ class AsyncSessionsClient:
         sort : typing.Optional[typing.Union[ListSessionsRequestSortItem, typing.Sequence[ListSessionsRequestSortItem]]]
             Sort by field
 
+        metadata : typing.Optional[typing.Dict[str, str]]
+            Only sessions whose metadata has each given key set to the given value, e.g. `metadata[env]=prod&metadata[team]=search`. Matching is exact.
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -1178,6 +1222,7 @@ class AsyncSessionsClient:
             page=page,
             size=size,
             sort=sort,
+            metadata=metadata,
             request_options=request_options,
         )
         return _response.data
@@ -1200,6 +1245,7 @@ class AsyncSessionsClient:
         queue: typing.Optional[bool] = OMIT,
         group_id: typing.Optional[str] = OMIT,
         parent_session_id: typing.Optional[str] = OMIT,
+        metadata: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
         overrides: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> Session:
@@ -1252,6 +1298,9 @@ class AsyncSessionsClient:
         parent_session_id : typing.Optional[str]
             Id of the parent session, when this is a child run.
 
+        metadata : typing.Optional[typing.Dict[str, typing.Any]]
+            Metadata to store with the session.
+
         overrides : typing.Optional[typing.Dict[str, typing.Any]]
             Per-run overrides applied to the resolved request, keyed by a dotted path. List members are selected with an explicit [field=value] clause, e.g. {"agent.environments[kind=web].start_url": "https://bing.com"}. Each value must match the type of the field its path targets.
 
@@ -1298,6 +1347,7 @@ class AsyncSessionsClient:
             queue=queue,
             group_id=group_id,
             parent_session_id=parent_session_id,
+            metadata=metadata,
             overrides=overrides,
             request_options=request_options,
         )
@@ -1839,6 +1889,43 @@ class AsyncSessionsClient:
         _response = await self._raw_client.resume_session(id, request_options=request_options)
         return _response.data
 
+    async def compact_session(self, id: str, *, request_options: typing.Optional[RequestOptions] = None) -> None:
+        """
+        Compact the session context without starting a turn.
+
+        Parameters
+        ----------
+        id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        None
+
+        Examples
+        --------
+        import asyncio
+
+        from hai_agents import AsyncClient
+
+        client = AsyncClient(
+            api_key="YOUR_API_KEY",
+        )
+
+
+        async def main() -> None:
+            await client.sessions.compact_session(
+                id="id",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.compact_session(id, request_options=request_options)
+        return _response.data
+
     async def force_session_answer(self, id: str, *, request_options: typing.Optional[RequestOptions] = None) -> None:
         """
         Ask the agent to emit a final answer on its next step.
@@ -2004,7 +2091,8 @@ class AsyncSessionsClient:
         Judge a finished session's browser end state with a completion probe.
 
         The session must have been created with `capture_end_state`. Answers 409 with `Retry-After` while the session
-        runs or its browser is still closing, which takes up to two minutes after the session ends.
+        runs or its browser is still closing, which takes up to two minutes after the session ends. A session
+        cancelled after it answered is judged, so cancel one that sits idle on its answer to have it judged.
 
         Parameters
         ----------

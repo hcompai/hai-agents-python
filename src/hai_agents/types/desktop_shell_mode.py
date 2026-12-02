@@ -30,12 +30,12 @@ class DesktopShellMode(UniversalBaseModel):
 
     allowed_domains: typing.Optional[typing.List[str]] = pydantic.Field(default=None)
     """
-    Hosts the confined commands may reach besides the Python and npm registries, such as `github.com` or `*.example.com`. A machine with sandbox settings of its own reaches what those say.
+    Hosts the confined commands may reach besides GitHub, GitLab, the package registries and the docs sites they reach by default, such as `api.example.com` or `*.example.com`. A machine with sandbox settings of its own reaches what those say.
     """
 
     writable_folders: typing.Optional[typing.List[str]] = pydantic.Field(default=None)
     """
-    Folders the confined commands may write besides the session's own, absolute or under `~/`, such as `~/Projects/app`. A machine with sandbox settings of its own writes where those say.
+    Folders the confined commands may write besides the session's own and, on macOS, Downloads, Desktop, Documents and the temporary folders, absolute or under `~/`, such as `~/Projects/app`. A machine with sandbox settings of its own writes where those say.
     """
 
     if IS_PYDANTIC_V2:
