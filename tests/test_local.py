@@ -1824,6 +1824,7 @@ class TestDriverInterfaces:
             workspace=str(desktop / "hai" / "s"),
             sandbox=str(tmp_path / "none.json"),
             connections=[],
+            environment_variables={"CUA_MAX_IMAGE_DIMENSION": "1920"},
         )
         bridge._driver = bridge.create_driver()
         commands["own rules"] = f"! touch {Path(bridge._starter.name) / 'sandbox.json'} && ! touch {sys.prefix}/escaped"

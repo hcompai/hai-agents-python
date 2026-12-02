@@ -418,7 +418,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             else:
                 rules = "the built-in rules" + f", and may {' and '.join(asked)} as the agent asks" * bool(asked)
                 rules += f"; a {settings} replaces them"
-                built_in = _starter_sandbox(self.workspace, self.environment_variables, self.allowed_domains)
+                built_in = _starter_sandbox(self.workspace, environment, self.allowed_domains)
                 settings = self._starter_settings(
                     config,
                     (
