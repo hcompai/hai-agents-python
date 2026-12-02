@@ -11,6 +11,20 @@ from ...types.desktop_shell_mode_command_approval import DesktopShellModeCommand
 from ...types.desktop_shell_mode_sandbox import DesktopShellModeSandbox
 
 
+class PatchEnvironmentMode_Accessibility(UniversalBaseModel):
+    type: typing.Literal["accessibility"] = "accessibility"
+    chunk_size: typing.Optional[int] = None
+
+    if IS_PYDANTIC_V2:
+        model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)  # type: ignore # Pydantic v2
+    else:
+
+        class Config:
+            frozen = True
+            smart_union = True
+            extra = pydantic.Extra.allow
+
+
 class PatchEnvironmentMode_Shell(UniversalBaseModel):
     type: typing.Literal["shell"] = "shell"
     command_approval: typing.Optional[DesktopShellModeCommandApproval] = None
@@ -61,6 +75,11 @@ class PatchEnvironmentMode_Visual(UniversalBaseModel):
 
 
 PatchEnvironmentMode = typing_extensions.Annotated[
-    typing.Union[PatchEnvironmentMode_Shell, PatchEnvironmentMode_Text, PatchEnvironmentMode_Visual],
+    typing.Union[
+        PatchEnvironmentMode_Accessibility,
+        PatchEnvironmentMode_Shell,
+        PatchEnvironmentMode_Text,
+        PatchEnvironmentMode_Visual,
+    ],
     pydantic.Field(discriminator="type"),
 ]

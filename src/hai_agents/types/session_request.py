@@ -76,6 +76,11 @@ class SessionRequest(UniversalBaseModel):
     Id of the parent session, when this is a child run.
     """
 
+    metadata: typing.Optional[typing.Dict[str, typing.Any]] = pydantic.Field(default=None)
+    """
+    Metadata to store with the session.
+    """
+
     overrides: typing.Optional[typing.Dict[str, typing.Any]] = pydantic.Field(default=None)
     """
     Per-run overrides applied to the resolved request, keyed by a dotted path. List members are selected with an explicit [field=value] clause, e.g. {"agent.environments[kind=web].start_url": "https://bing.com"}. Each value must match the type of the field its path targets.
