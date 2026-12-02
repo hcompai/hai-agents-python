@@ -93,6 +93,7 @@ class CreateSessionParams(typing_extensions.TypedDict, total=False):
     max_time_s: typing.Optional[float]
     idle_timeout_s: typing.Optional[int]
     group_id: typing.Optional[str]
+    metadata: typing.Optional[typing.Dict[str, typing.Any]]
     parent_session_id: typing.Optional[str]
     timezone: typing.Optional[str]
     connections: typing.Optional[typing.Sequence[ConnectedServer]]

@@ -9,6 +9,24 @@ import typing_extensions
 from ..core.pydantic_utilities import IS_PYDANTIC_V2, UniversalBaseModel
 
 
+class BrowserMode_Accessibility(UniversalBaseModel):
+    """
+    How the agent perceives and drives the browser.
+    """
+
+    type: typing.Literal["accessibility"] = "accessibility"
+    chunk_size: typing.Optional[int] = None
+
+    if IS_PYDANTIC_V2:
+        model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)  # type: ignore # Pydantic v2
+    else:
+
+        class Config:
+            frozen = True
+            smart_union = True
+            extra = pydantic.Extra.allow
+
+
 class BrowserMode_Text(UniversalBaseModel):
     """
     How the agent perceives and drives the browser.
@@ -48,5 +66,5 @@ class BrowserMode_Visual(UniversalBaseModel):
 
 
 BrowserMode = typing_extensions.Annotated[
-    typing.Union[BrowserMode_Text, BrowserMode_Visual], pydantic.Field(discriminator="type")
+    typing.Union[BrowserMode_Accessibility, BrowserMode_Text, BrowserMode_Visual], pydantic.Field(discriminator="type")
 ]

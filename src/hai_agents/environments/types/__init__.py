@@ -17,6 +17,7 @@ if typing.TYPE_CHECKING:
     from .list_environments_request_sort_item import ListEnvironmentsRequestSortItem
     from .patch_environment_mode import (
         PatchEnvironmentMode,
+        PatchEnvironmentMode_Accessibility,
         PatchEnvironmentMode_Shell,
         PatchEnvironmentMode_Text,
         PatchEnvironmentMode_Visual,
@@ -37,6 +38,7 @@ _dynamic_imports: typing.Dict[str, str] = {
     "ListEnvironmentRevisionsRequestSortItem": ".list_environment_revisions_request_sort_item",
     "ListEnvironmentsRequestSortItem": ".list_environments_request_sort_item",
     "PatchEnvironmentMode": ".patch_environment_mode",
+    "PatchEnvironmentMode_Accessibility": ".patch_environment_mode",
     "PatchEnvironmentMode_Shell": ".patch_environment_mode",
     "PatchEnvironmentMode_Text": ".patch_environment_mode",
     "PatchEnvironmentMode_Visual": ".patch_environment_mode",
@@ -78,6 +80,7 @@ __all__ = [
     "ListEnvironmentRevisionsRequestSortItem",
     "ListEnvironmentsRequestSortItem",
     "PatchEnvironmentMode",
+    "PatchEnvironmentMode_Accessibility",
     "PatchEnvironmentMode_Shell",
     "PatchEnvironmentMode_Text",
     "PatchEnvironmentMode_Visual",

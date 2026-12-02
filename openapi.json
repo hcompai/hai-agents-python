@@ -422,6 +422,20 @@
               "title": "Sort"
             },
             "description": "Sort by field"
+          },
+          {
+            "name": "metadata",
+            "in": "query",
+            "required": false,
+            "style": "deepObject",
+            "explode": true,
+            "description": "Only sessions whose metadata has each given key set to the given value, e.g. `metadata[env]=prod&metadata[team]=search`. Matching is exact.",
+            "schema": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
           }
         ],
         "responses": {
@@ -1108,6 +1122,48 @@
         }
       }
     },
+    "/api/v2/sessions/{id}/compact": {
+      "post": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Compact Session",
+        "description": "Compact the session context without starting a turn.",
+        "operationId": "compact_session_api_v2_sessions__id__compact_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v2/sessions/{id}/force_answer": {
       "post": {
         "tags": [
@@ -1368,7 +1424,7 @@
           "Sessions"
         ],
         "summary": "Judge Session Probe",
-        "description": "Judge a finished session's browser end state with a completion probe.\n\nThe session must have been created with `capture_end_state`. Answers 409 with `Retry-After` while the session\nruns or its browser is still closing, which takes up to two minutes after the session ends.",
+        "description": "Judge a finished session's browser end state with a completion probe.\n\nThe session must have been created with `capture_end_state`. Answers 409 with `Retry-After` while the session\nruns or its browser is still closing, which takes up to two minutes after the session ends. A session\ncancelled after it answered is judged, so cancel one that sits idle on its answer to have it judged.",
         "operationId": "judge_session_probe_api_v2_sessions__id__probe_post",
         "security": [
           {
@@ -1733,6 +1789,355 @@
           },
           "4XX": {
             "description": "Client error."
+          }
+        }
+      }
+    },
+    "/api/v2/memories": {
+      "post": {
+        "tags": [
+          "Memories"
+        ],
+        "summary": "Create Memory",
+        "description": "Upsert a memory by ``(org_id, namespace, key)``. 201 on create, 200 on update.",
+        "operationId": "create_memory_api_v2_memories_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateMemory"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Existing memory updated (upsert).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryRecord"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "New memory created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryRecord"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Memories"
+        ],
+        "summary": "List Memories",
+        "description": "List org memories; optional namespace, key, and text-search filters.",
+        "operationId": "list_memories_api_v2_memories_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "namespace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Exact namespace filter.",
+              "title": "Namespace"
+            },
+            "description": "Exact namespace filter."
+          },
+          {
+            "name": "key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Case-insensitive substring match on key.",
+              "title": "Key"
+            },
+            "description": "Case-insensitive substring match on key."
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Case-insensitive match on key or value.",
+              "title": "Search"
+            },
+            "description": "Case-insensitive match on key or value."
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Page number (1-based)",
+              "default": 1,
+              "title": "Page"
+            },
+            "description": "Page number (1-based)"
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "description": "Number of items per page",
+              "default": 10,
+              "title": "Size"
+            },
+            "description": "Number of items per page"
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "updated_at",
+                      "-updated_at"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Sort by field",
+              "default": [
+                "-updated_at"
+              ],
+              "title": "Sort"
+            },
+            "description": "Sort by field"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_MemoryRecord_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/memories/{id}": {
+      "get": {
+        "tags": [
+          "Memories"
+        ],
+        "summary": "Get Memory",
+        "description": "Get a memory by id.",
+        "operationId": "get_memory_api_v2_memories__id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryRecord"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Memories"
+        ],
+        "summary": "Update Memory",
+        "description": "Update a memory's value.",
+        "operationId": "update_memory_api_v2_memories__id__put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMemory"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryRecord"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Memories"
+        ],
+        "summary": "Delete Memory",
+        "description": "Delete a memory.",
+        "operationId": "delete_memory_api_v2_memories__id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -4640,6 +5045,82 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WebhookPingResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/usage": {
+      "get": {
+        "tags": [
+          "Usage"
+        ],
+        "summary": "Get Usage",
+        "description": "Usage of the current billing period: the caller's (``me``) or every member's (``members``, owners only).",
+        "operationId": "get_usage_api_v2_usage_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "me",
+                "members"
+              ],
+              "type": "string",
+              "title": "Scope"
+            }
+          },
+          {
+            "name": "client",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Client"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MyUsage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MembersUsage"
+                    }
+                  ],
+                  "title": "Response Get Usage Api V2 Usage Get"
                 }
               }
             }
@@ -7711,6 +8192,9 @@
               },
               {
                 "$ref": "#/components/schemas/BrowserTextMode"
+              },
+              {
+                "$ref": "#/components/schemas/BrowserAccessibilityMode"
               }
             ],
             "title": "Mode",
@@ -7718,6 +8202,7 @@
             "discriminator": {
               "propertyName": "type",
               "mapping": {
+                "accessibility": "#/components/schemas/BrowserAccessibilityMode",
                 "text": "#/components/schemas/BrowserTextMode",
                 "visual": "#/components/schemas/BrowserVisualMode"
               }
@@ -7793,6 +8278,26 @@
         ],
         "title": "Browser",
         "description": "A web browser the agent navigates and acts on."
+      },
+      "BrowserAccessibilityMode": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "accessibility",
+            "title": "Type",
+            "default": "accessibility"
+          },
+          "chunk_size": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Chunk Size",
+            "description": "Characters of the accessibility snapshot shown per page.",
+            "default": 12000
+          }
+        },
+        "type": "object",
+        "title": "BrowserAccessibilityMode",
+        "description": "Read the page as an accessibility snapshot and act on its elements by ref, with no screenshots or coordinates.\n\nThe browser is a headless Chromium in the agent's own container, not a remote runner or the user's device, so it\ntakes no vault, browser profile, network settings or existing session."
       },
       "BrowserNetwork": {
         "properties": {
@@ -8142,6 +8647,48 @@
         "title": "ConnectedServer",
         "description": "One MCP server the user's shell reaches with ``mcporter``; keys stay where it is served."
       },
+      "CreateMemory": {
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Namespace"
+          },
+          "key": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Key"
+          },
+          "value": {
+            "type": "string",
+            "title": "Value"
+          },
+          "delete_after_min": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delete After Min",
+            "description": "Minutes after the last write before this memory is deleted. Null keeps it until an explicit delete. Omit the field to use the caller's data_retention_days; when none is set, the memory is kept."
+          }
+        },
+        "type": "object",
+        "required": [
+          "namespace",
+          "key",
+          "value"
+        ],
+        "title": "CreateMemory",
+        "description": "Upsert a memory by ``(org_id, namespace, key)``."
+      },
       "CreateSchedule": {
         "properties": {
           "name": {
@@ -8417,7 +8964,7 @@
             },
             "type": "array",
             "title": "Allowed Domains",
-            "description": "Hosts the confined commands may reach besides the Python and npm registries, such as `github.com` or `*.example.com`. A machine with sandbox settings of its own reaches what those say."
+            "description": "Hosts the confined commands may reach besides GitHub, GitLab, the package registries and the docs sites they reach by default, such as `api.example.com` or `*.example.com`. A machine with sandbox settings of its own reaches what those say."
           },
           "writable_folders": {
             "items": {
@@ -8426,7 +8973,7 @@
             },
             "type": "array",
             "title": "Writable Folders",
-            "description": "Folders the confined commands may write besides the session's own, absolute or under `~/`, such as `~/Projects/app`. A machine with sandbox settings of its own writes where those say."
+            "description": "Folders the confined commands may write besides the session's own and, on macOS, Downloads, Desktop, Documents and the temporary folders, absolute or under `~/`, such as `~/Projects/app`. A machine with sandbox settings of its own writes where those say."
           }
         },
         "type": "object",
@@ -9059,6 +9606,88 @@
         "title": "ManagedProxySelection",
         "description": "Request for an H-managed proxy, provisioned per session.\n\nDescribes intent only \u2014 pool, country, stickiness \u2014 never credentials; H resolves\nand injects those when provisioning the session, including which provider backs\nthe requested pool."
       },
+      "MemberUsage": {
+        "properties": {
+          "runs": {
+            "type": "integer",
+            "title": "Runs"
+          },
+          "tokens": {
+            "type": "integer",
+            "title": "Tokens"
+          },
+          "cost_usd_estimate": {
+            "type": "number",
+            "title": "Cost Usd Estimate"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "User Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "runs",
+          "tokens",
+          "cost_usd_estimate",
+          "user_id"
+        ],
+        "title": "MemberUsage",
+        "description": "Usage of one member of the org."
+      },
+      "MembersUsage": {
+        "properties": {
+          "window_start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Window Start"
+          },
+          "window_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window End"
+          },
+          "client": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/UsageTotals"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/MemberUsage"
+            },
+            "type": "array",
+            "title": "Members"
+          }
+        },
+        "type": "object",
+        "required": [
+          "window_start",
+          "window_end",
+          "client",
+          "totals",
+          "members"
+        ],
+        "title": "MembersUsage",
+        "description": "The org's usage in the current billing period, split by member."
+      },
       "MemoryConfig": {
         "properties": {
           "namespace": {
@@ -9075,6 +9704,61 @@
         ],
         "title": "MemoryConfig",
         "description": "Persistent memory for an agent: agents that share a namespace share their memories."
+      },
+      "MemoryRecord": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "namespace": {
+            "type": "string",
+            "title": "Namespace"
+          },
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "value": {
+            "type": "string",
+            "title": "Value"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "delete_after_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delete After Min",
+            "description": "Minutes after updated_at before this memory is deleted. Null means it is kept until an explicit delete. A write restarts the window."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "namespace",
+          "key",
+          "value",
+          "created_at",
+          "updated_at",
+          "delete_after_min"
+        ],
+        "title": "MemoryRecord",
+        "description": "Persistent KV entry scoped to ``(org_id, namespace, key)``."
       },
       "MessageEvent": {
         "properties": {
@@ -9346,6 +10030,58 @@
         "title": "ModelUsage",
         "description": "Per-model token usage."
       },
+      "MyUsage": {
+        "properties": {
+          "window_start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Window Start"
+          },
+          "window_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window End"
+          },
+          "client": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/UsageTotals"
+          },
+          "daily": {
+            "items": {
+              "$ref": "#/components/schemas/UsageDay"
+            },
+            "type": "array",
+            "title": "Daily"
+          }
+        },
+        "type": "object",
+        "required": [
+          "window_start",
+          "window_end",
+          "client",
+          "totals",
+          "daily"
+        ],
+        "title": "MyUsage",
+        "description": "The caller's own usage in the current billing period."
+      },
       "ObservationEvent": {
         "properties": {
           "kind": {
@@ -9495,6 +10231,32 @@
           "page"
         ],
         "title": "Page[EnvironmentRevisionRecord]"
+      },
+      "Page_MemoryRecord_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryRecord"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page"
+        ],
+        "title": "Page[MemoryRecord]"
       },
       "Page_ScheduleRecord_": {
         "properties": {
@@ -9870,6 +10632,9 @@
                 "$ref": "#/components/schemas/BrowserTextMode"
               },
               {
+                "$ref": "#/components/schemas/BrowserAccessibilityMode"
+              },
+              {
                 "$ref": "#/components/schemas/DesktopShellMode"
               }
             ],
@@ -9877,6 +10642,7 @@
             "discriminator": {
               "propertyName": "type",
               "mapping": {
+                "accessibility": "#/components/schemas/BrowserAccessibilityMode",
                 "shell": "#/components/schemas/DesktopShellMode",
                 "text": "#/components/schemas/BrowserTextMode",
                 "visual": "#/components/schemas/PatchEnvironmentModeVisual"
@@ -10971,6 +11737,7 @@
           "answer_validation",
           "timeout",
           "insufficient_credit",
+          "malformed_tool_call",
           "internal"
         ],
         "title": "SessionErrorCode",
@@ -11123,7 +11890,7 @@
               "unjudged"
             ],
             "title": "Outcome",
-            "description": "`unjudged` when the probe cannot tell: no browser, no recorded end state, an end state it cannot read, or a session the agent did not end itself (cancelled, out of credit, or failed by our infrastructure)."
+            "description": "`unjudged` when the probe cannot tell: no browser, no recorded end state, an end state it cannot read, or a session the agent did not end itself (cancelled before it answered, out of credit, or failed by our infrastructure)."
           },
           "failed": {
             "items": {
@@ -11317,6 +12084,12 @@
             ],
             "title": "Parent Session Id",
             "description": "Id of the parent session, when this is a child run."
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metadata",
+            "description": "Metadata to store with the session."
           },
           "overrides": {
             "additionalProperties": true,
@@ -12240,6 +13013,34 @@
         "title": "TrajectoryStatus",
         "description": "State of a session/trajectory.\n\nLifecycle::\n\n    QUEUED \u2192 PENDING \u2192 RUNNING \u2192 {COMPLETED, FAILED, TIMED_OUT, INTERRUPTED}\n       |        |        \u2191  \u2191 \u2191\n       |        |        |  | \u2514\u2500\u2500\u2500\u2192 IDLE (interactive: agent waiting for next task)\n       |        |        |  \u2514\u2500\u2500\u2500\u2500\u2500\u2192 AWAITING_TOOL_RESULTS (waiting for custom tool results)\n       |        |        \u2193\n       |        \u2514\u2500\u2500\u2500\u2500\u2500\u2192 PAUSED\n       \u2514\u2500\u2500\u2500\u2500\u2192 INTERRUPTED (cancelled before launch)\n\nQUEUED sessions were accepted above the org's concurrency quota and wait,\nunprovisioned, until a running session finishes."
       },
+      "UpdateMemory": {
+        "properties": {
+          "value": {
+            "type": "string",
+            "title": "Value"
+          },
+          "delete_after_min": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delete After Min",
+            "description": "Minutes after this update before the memory is deleted. Omit to use the caller's data_retention_days; when none is set, the memory is kept. Null keeps the memory until an explicit delete."
+          }
+        },
+        "type": "object",
+        "required": [
+          "value"
+        ],
+        "title": "UpdateMemory",
+        "description": "Update a memory's value in place."
+      },
       "UpdateSchedule": {
         "properties": {
           "name": {
@@ -12341,6 +13142,60 @@
         "type": "object",
         "title": "UpdateWebhook",
         "description": "Partial update; omit a field to leave it unchanged."
+      },
+      "UsageDay": {
+        "properties": {
+          "runs": {
+            "type": "integer",
+            "title": "Runs"
+          },
+          "tokens": {
+            "type": "integer",
+            "title": "Tokens"
+          },
+          "cost_usd_estimate": {
+            "type": "number",
+            "title": "Cost Usd Estimate"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "runs",
+          "tokens",
+          "cost_usd_estimate",
+          "date"
+        ],
+        "title": "UsageDay",
+        "description": "Usage of one UTC day."
+      },
+      "UsageTotals": {
+        "properties": {
+          "runs": {
+            "type": "integer",
+            "title": "Runs"
+          },
+          "tokens": {
+            "type": "integer",
+            "title": "Tokens"
+          },
+          "cost_usd_estimate": {
+            "type": "number",
+            "title": "Cost Usd Estimate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "runs",
+          "tokens",
+          "cost_usd_estimate"
+        ],
+        "title": "UsageTotals",
+        "description": "Runs, tokens and estimated cost over the billing period."
       },
       "UserMessageBatch": {
         "properties": {

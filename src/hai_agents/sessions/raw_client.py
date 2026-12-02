@@ -74,6 +74,7 @@ class RawSessionsClient:
         sort: typing.Optional[
             typing.Union[ListSessionsRequestSortItem, typing.Sequence[ListSessionsRequestSortItem]]
         ] = None,
+        metadata: typing.Optional[typing.Dict[str, str]] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[PageSessionSummary]:
         """
@@ -120,6 +121,9 @@ class RawSessionsClient:
         sort : typing.Optional[typing.Union[ListSessionsRequestSortItem, typing.Sequence[ListSessionsRequestSortItem]]]
             Sort by field
 
+        metadata : typing.Optional[typing.Dict[str, str]]
+            Only sessions whose metadata has each given key set to the given value, e.g. `metadata[env]=prod&metadata[team]=search`. Matching is exact.
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -148,6 +152,7 @@ class RawSessionsClient:
                 "page": page,
                 "size": size,
                 "sort": sort,
+                "metadata": metadata,
             },
             request_options=request_options,
         )
@@ -199,6 +204,7 @@ class RawSessionsClient:
         queue: typing.Optional[bool] = OMIT,
         group_id: typing.Optional[str] = OMIT,
         parent_session_id: typing.Optional[str] = OMIT,
+        metadata: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
         overrides: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[Session]:
@@ -251,6 +257,9 @@ class RawSessionsClient:
         parent_session_id : typing.Optional[str]
             Id of the parent session, when this is a child run.
 
+        metadata : typing.Optional[typing.Dict[str, typing.Any]]
+            Metadata to store with the session.
+
         overrides : typing.Optional[typing.Dict[str, typing.Any]]
             Per-run overrides applied to the resolved request, keyed by a dotted path. List members are selected with an explicit [field=value] clause, e.g. {"agent.environments[kind=web].start_url": "https://bing.com"}. Each value must match the type of the field its path targets.
 
@@ -288,6 +297,7 @@ class RawSessionsClient:
                 "queue": queue,
                 "group_id": group_id,
                 "parent_session_id": parent_session_id,
+                "metadata": metadata,
                 "overrides": overrides,
             },
             headers={
@@ -1061,6 +1071,51 @@ class RawSessionsClient:
             )
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
+    def compact_session(
+        self, id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> HttpResponse[None]:
+        """
+        Compact the session context without starting a turn.
+
+        Parameters
+        ----------
+        id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[None]
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"api/v2/sessions/{encode_path_param(id)}/compact",
+            method="POST",
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                return HttpResponse(response=_response, data=None)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        ErrorResponse,
+                        parse_obj_as(
+                            type_=ErrorResponse,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
     def force_session_answer(
         self, id: str, *, request_options: typing.Optional[RequestOptions] = None
     ) -> HttpResponse[None]:
@@ -1265,7 +1320,8 @@ class RawSessionsClient:
         Judge a finished session's browser end state with a completion probe.
 
         The session must have been created with `capture_end_state`. Answers 409 with `Retry-After` while the session
-        runs or its browser is still closing, which takes up to two minutes after the session ends.
+        runs or its browser is still closing, which takes up to two minutes after the session ends. A session
+        cancelled after it answered is judged, so cancel one that sits idle on its answer to have it judged.
 
         Parameters
         ----------
@@ -1652,6 +1708,7 @@ class AsyncRawSessionsClient:
         sort: typing.Optional[
             typing.Union[ListSessionsRequestSortItem, typing.Sequence[ListSessionsRequestSortItem]]
         ] = None,
+        metadata: typing.Optional[typing.Dict[str, str]] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[PageSessionSummary]:
         """
@@ -1698,6 +1755,9 @@ class AsyncRawSessionsClient:
         sort : typing.Optional[typing.Union[ListSessionsRequestSortItem, typing.Sequence[ListSessionsRequestSortItem]]]
             Sort by field
 
+        metadata : typing.Optional[typing.Dict[str, str]]
+            Only sessions whose metadata has each given key set to the given value, e.g. `metadata[env]=prod&metadata[team]=search`. Matching is exact.
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -1726,6 +1786,7 @@ class AsyncRawSessionsClient:
                 "page": page,
                 "size": size,
                 "sort": sort,
+                "metadata": metadata,
             },
             request_options=request_options,
         )
@@ -1777,6 +1838,7 @@ class AsyncRawSessionsClient:
         queue: typing.Optional[bool] = OMIT,
         group_id: typing.Optional[str] = OMIT,
         parent_session_id: typing.Optional[str] = OMIT,
+        metadata: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
         overrides: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[Session]:
@@ -1829,6 +1891,9 @@ class AsyncRawSessionsClient:
         parent_session_id : typing.Optional[str]
             Id of the parent session, when this is a child run.
 
+        metadata : typing.Optional[typing.Dict[str, typing.Any]]
+            Metadata to store with the session.
+
         overrides : typing.Optional[typing.Dict[str, typing.Any]]
             Per-run overrides applied to the resolved request, keyed by a dotted path. List members are selected with an explicit [field=value] clause, e.g. {"agent.environments[kind=web].start_url": "https://bing.com"}. Each value must match the type of the field its path targets.
 
@@ -1866,6 +1931,7 @@ class AsyncRawSessionsClient:
                 "queue": queue,
                 "group_id": group_id,
                 "parent_session_id": parent_session_id,
+                "metadata": metadata,
                 "overrides": overrides,
             },
             headers={
@@ -2649,6 +2715,51 @@ class AsyncRawSessionsClient:
             )
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
+    async def compact_session(
+        self, id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> AsyncHttpResponse[None]:
+        """
+        Compact the session context without starting a turn.
+
+        Parameters
+        ----------
+        id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[None]
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"api/v2/sessions/{encode_path_param(id)}/compact",
+            method="POST",
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                return AsyncHttpResponse(response=_response, data=None)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        ErrorResponse,
+                        parse_obj_as(
+                            type_=ErrorResponse,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
     async def force_session_answer(
         self, id: str, *, request_options: typing.Optional[RequestOptions] = None
     ) -> AsyncHttpResponse[None]:
@@ -2853,7 +2964,8 @@ class AsyncRawSessionsClient:
         Judge a finished session's browser end state with a completion probe.
 
         The session must have been created with `capture_end_state`. Answers 409 with `Retry-After` while the session
-        runs or its browser is still closing, which takes up to two minutes after the session ends.
+        runs or its browser is still closing, which takes up to two minutes after the session ends. A session
+        cancelled after it answered is judged, so cancel one that sits idle on its answer to have it judged.
 
         Parameters
         ----------
