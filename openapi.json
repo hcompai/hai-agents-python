@@ -11737,6 +11737,7 @@
           "answer_validation",
           "timeout",
           "insufficient_credit",
+          "malformed_tool_call",
           "internal"
         ],
         "title": "SessionErrorCode",

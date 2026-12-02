@@ -921,6 +921,17 @@ class TestMacosPermissionPreflight:
         assert calls["ax_prompts"] == [False]
         assert calls["screen_requests"] == 0
 
+    @pytest.mark.parametrize("missing", ["ApplicationServices", "Quartz"])
+    def test_missing_desktop_extra_points_to_install(self, monkeypatch, missing):
+        import sys as _sys
+
+        from hai_agents_local.desktop import ensure_macos_input_permissions
+
+        self._fake_frameworks(monkeypatch, ax=True, screen=True)
+        monkeypatch.setitem(_sys.modules, missing, None)
+        with pytest.raises(ImportError, match=r"hai-agents\[desktop\]"):
+            ensure_macos_input_permissions()
+
     def test_a_shell_desktop_without_grants_prompts_once_warns_and_starts(self, monkeypatch, tmp_path, caplog):
         monkeypatch.setenv("HOME", str(tmp_path))
         monkeypatch.setattr(sys, "platform", "darwin")

@@ -3,6 +3,14 @@
 import typing
 
 SessionErrorCode = typing.Union[
-    typing.Literal["environment_error", "no_answer", "answer_validation", "timeout", "insufficient_credit", "internal"],
+    typing.Literal[
+        "environment_error",
+        "no_answer",
+        "answer_validation",
+        "timeout",
+        "insufficient_credit",
+        "malformed_tool_call",
+        "internal",
+    ],
     typing.Any,
 ]
