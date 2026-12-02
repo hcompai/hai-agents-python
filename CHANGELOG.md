@@ -9,12 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `holo compact SESSION_ID` and `/compact` in chat request context compaction without starting another turn. `holo memories` lists, reads, creates, updates and deletes persistent notes, with explicit retention and piped text input.
+
 - `memory` on agents: `{"namespace": "..."}` gives the agent notes that later sessions can read. Agents in the same organization share notes when they use the same namespace.
 
 - A desktop in `shell` mode reaches the MCP servers in `~/.config/hai/mcp.json` (Cursor's `mcpServers` format) with `mcporter` in its shell. Their keys, `${VAR}` filled from the environment or `~/.config/hai/.env`, stay in this process: it serves each server on a loopback port the sandbox opens for it alone, and the sandbox reads neither the file nor the variables it names. A session the client serves names them, never their keys, in its request's `connections`, so the agent knows them from its first step. `holo connections` lists, checks, adds and imports them from Cursor or Claude. The `shell` extra now brings `mcp`.
 
 ### Changed
 
+- The built-in shell sandbox allows code hosts, package registries and docs sites. On macOS it also allows writes to temporary folders, Downloads, Desktop and Documents, local ports, ptys, process listing and system TLS checks. Git works in session workspaces and linked worktrees. The rules protect common credential paths, inherited token variables, host tools and other projects' git and editor settings. A workspace containing the SDK's Python or imported code stays writable with a warning. The `shell` extra requires `hai-drivers>=0.2.6`.
 - The `cli` and `shell` extras run on `mcp` 2 (`mcp>=2.2,<3`), so they install beside projects on `mcp` 2. `holo mcp` also reports each step's tool calls and the kill-switch hint as progress messages, for hosts on MCP's 2026-07-28 protocol, which drops logging.
 - An inline `web` environment with `host="user_device"` runs as a `desktop` in `shell` mode on the same id, whose agent drives this machine's Chrome with the `web` CLI. That shell runs `web` commands only, refuses any other, and works in `~/hai/<session_id>`. It leaves the screen to other agents and asks for no screen permission. Its fields other than `id` and `lazy` are ignored, with a warning. Install it with `pip install "hai-agents[shell]"`.
 

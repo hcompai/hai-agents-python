@@ -96,6 +96,7 @@ holo agents use h/web-surfer-pro                # change the default agent
 holo -a h/holo-desktop "Open Calculator"        # drive this machine's desktop
 holo --local "Summarize news.ycombinator.com"   # run the agent loop on this machine
 holo sessions watch <session-id>                # follow a running session
+holo compact <session-id>                       # summarize its context
 holo mcp install                                # add the MCP server to your editor
 ```
 
@@ -112,7 +113,7 @@ Tasks run on `h/web-surfer-flash` unless you pass `--agent` or set a default wit
 | type, then enter | message the agent while it works |
 | esc | pause the agent; esc again resumes |
 | `/answer` | ask the agent to answer now |
-| `/` | list commands: `/new`, `/retry`, `/resume`, `/agent`, `/live`, `/share`, `/status`, `/copy` |
+| `/` | list commands: `/new`, `/retry`, `/resume`, `/compact`, `/agent`, `/live`, `/share`, `/status`, `/copy` |
 | `?` | all shortcuts |
 | ctrl+c | cancel the turn; twice to exit |
 
@@ -124,13 +125,28 @@ An agent that drives this desktop, like `h/holo-desktop`, uses your mouse and ke
 | --- | --- |
 | `holo run <task>` | run one task; same as `holo <task>` |
 | `holo chat` | start an interactive session |
-| `holo sessions` | `list`, `status`, `watch`, `events`, `send`, `cancel`, `share` sessions |
+| `holo sessions` | `list`, `status`, `watch`, `events`, `send`, `cancel`, `compact`, `share` sessions |
+| `holo compact <session-id>` | request context compaction without starting a turn |
+| `holo memories` | `list`, `get`, `set`, `update`, `delete` persistent notes |
 | `holo agents` | `list` agents, `get` one, `use` one as the default |
 | `holo skills` | browse available skills |
 | `holo mcp install` | let Cursor, Claude Code, Codex, and other MCP clients run agents through `holo mcp`; `--remote` adds the hosted server instead |
 | `holo connections` | `add`, `import` the MCP servers a shell on this machine reaches; `--check` them |
 | `holo local` | serve a desktop on this machine for a session started elsewhere |
 | `holo login`, `logout`, `whoami`, `doctor` | manage and check your credentials and setup |
+
+`holo compact` requests a summary of the session's context; the session events report when it finishes. In an interactive session, use `/compact` between turns.
+
+Memory is hosted and shared by agents in your organization that use the same namespace:
+
+```bash
+holo memories set research preferences/report-format "Tables with sources" --forever
+holo memories list --namespace research
+holo memories get <memory-id>
+holo memories delete <memory-id> --yes
+```
+
+`set` replaces a note by namespace and key; `update` uses its ID. Pass `--forever`, `--expires-in MINUTES`, or neither to use your current privacy setting. Each write resets retention. Use `-` as the value to read from stdin, and `holo --json memories list` for the full paginated response.
 
 ### Scripts and CI
 
@@ -378,8 +394,8 @@ holo -a h/holo-code "Run the tests and fix the one that fails"
 
 The agent works in the folder you start `holo` or your script from. `-w`, or `workspace=` in `run_session` and
 `start_session`, names another. Started from your home folder, it gets a folder of its own, `~/hai/<session id>`.
-A folder that holds the Python environment `hai-agents` runs from is refused, since the agent could rewrite it:
-install `hai-agents` outside the project, with `uv tool install` or `pipx`, or name a folder that does not hold it.
+A workspace that holds the Python environment `hai-agents` runs from, or code it imports, as a checkout of the SDK
+does, stays writable with a warning: the agent's commands can change code that runs outside the sandbox.
 A folder on `PATH` that is in the workspace, such as an activated `.venv/bin`, is taken off `PATH` for the process
 and the agent's commands, with a warning: the agent calls a program there by its path, as in `.venv/bin/pytest`.
 The agent's `PATH` is yours behind a folder of the session's own programs, `desk` and its commands, `cua`, `web`,
@@ -390,8 +406,11 @@ it and adds it to `~/.config/hai/allowed-commands`, `n` refuses. From code, read
 with `session.approve(call_id)` or `session.deny(call_id, message)`.
 
 Every command runs inside Anthropic's [sandbox-runtime](https://github.com/anthropics/sandbox-runtime) where the
-machine has it: it writes in the workspace only, reaches the Python and npm registries, and cannot read your
-credentials. macOS downloads it on the first session; Linux and Windows run commands as you until you install it.
+machine has it. It writes the workspace (on macOS also the temporary folders, Downloads, Desktop and Documents),
+reaches code hosts, package registries and docs sites, and denies common credential paths; `desk`, `web` and the
+`cua` daemon run outside it, as you. On macOS commands also reach the services on this machine's local ports,
+Chrome's debugging port included. macOS downloads it on the first session; Linux and Windows run commands as you
+until you install it.
 `--no-sandbox`, or `sandbox=False` in `run_session` and `start_session`, turns it off. The
 [guide](https://hub.hcompany.ai/agents-api/your-desktop/shell-mode) covers both.
 

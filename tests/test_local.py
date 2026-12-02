@@ -1464,7 +1464,7 @@ class TestDriverInterfaces:
             "require_approval": True,
             "allowed_commands": ["echo"],
             "require_sandbox": True,
-            "allowed_domains": ["github.com"],
+            "allowed_domains": ["app.example.com"],
             "writable_folders": [folder],
         }
 
@@ -1484,19 +1484,20 @@ class TestDriverInterfaces:
             guards, rules, _ = served()
         assert guards == ["command_approval", "sandbox"]
         assert (config / "allowed-commands").read_text() == workstation.STARTER_ALLOWLIST
-        assert rules["network"]["allowedDomains"] == [*workstation.STARTER_REGISTRIES, "github.com"]
+        assert rules["network"]["allowedDomains"] == [*workstation.STARTER_DOMAINS, "app.example.com"]
         assert folder in rules["filesystem"]["allowWrite"] and str(config) in rules["filesystem"]["denyWrite"]
-        assert f"may reach github.com and write {folder} as the agent asks" in caplog.text
+        assert f"may reach app.example.com and write {folder} as the agent asks" in caplog.text
 
         own_list, own_rules = tmp_path / "own-allowed", config / "sandbox.json"
         own_list.write_text("true\n")
-        own_rules.write_text(json.dumps(workstation._starter_sandbox({})))
+        own_rules.write_text(json.dumps(workstation._starter_sandbox(tmp_path, {})))
         assert "allowlist" in served(policy=str(own_list))[2]
         caplog.clear()
         with caplog.at_level(logging.WARNING):
             rules = served()[1]
         assert (
-            "github.com" not in rules["network"]["allowedDomains"] and folder not in rules["filesystem"]["allowWrite"]
+            "app.example.com" not in rules["network"]["allowedDomains"]
+            and folder not in rules["filesystem"]["allowWrite"]
         )
         assert "decide alone" in caplog.text
 
@@ -1528,8 +1529,33 @@ class TestDriverInterfaces:
         with pytest.raises(ValueError, match=f"{name} is not read"):
             WorkstationBridge(api_key="k")
 
+    @pytest.mark.skipif(os.name == "nt", reason="the stand-in srt is a shell script")
+    def test_a_checkout_of_code_the_session_runs_stays_writable_with_a_warning(self, tmp_path, monkeypatch, caplog):
+        pytest.importorskip("hai_drivers.code_sandbox.local.sandbox_runtime")
+        from hai_agents_local import workstation
+
+        monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+        monkeypatch.setattr(workstation, "_host_cua", lambda environment: {})
+        srt = tmp_path / "bin" / "srt"
+        srt.parent.mkdir()
+        srt.write_text('#!/bin/sh\nSRT_SETTINGS="$2" exec bash -c "$4"\n')
+        srt.chmod(0o755)
+        monkeypatch.setenv("PATH", os.pathsep.join([str(srt.parent), os.defpath]))
+        checkout, installed = tmp_path / "checkout", tmp_path / "installed"
+        for folder in (checkout / "src", installed):
+            folder.mkdir(parents=True)
+        monkeypatch.setattr(sys, "path", [*sys.path, str(checkout / "src"), str(installed)])
+        bridge = WorkstationBridge(api_key="k", workspace=str(checkout), sandbox=str(tmp_path / "none.json"))
+        with caplog.at_level(logging.WARNING), bridge.create_driver() as driver:
+            rules = json.loads(Path(driver.execute('echo "$SRT_SETTINGS"').stdout.strip()).read_text())
+        assert f"{checkout} holds code that runs outside the sandbox; commands can change it" in caplog.text
+        assert str(checkout.resolve()) in rules["filesystem"]["allowWrite"]
+        assert str(installed) in rules["filesystem"]["denyWrite"]
+        assert str(checkout / "src") not in rules["filesystem"]["denyWrite"]
+
     @pytest.mark.skipif(os.name == "nt", reason="a link needs a privilege there")
-    def test_a_workspace_that_holds_what_runs_the_session_is_refused_before_anything_runs(self, tmp_path, monkeypatch):
+    def test_a_workspace_that_holds_the_sandbox_is_refused_before_anything_runs(self, tmp_path, monkeypatch):
         from hai_agents_local import workstation
 
         monkeypatch.setattr(subprocess, "run", lambda *_, **__: pytest.fail("ran a program the agent could rewrite"))
@@ -1537,13 +1563,6 @@ class TestDriverInterfaces:
         monkeypatch.setenv("PATH", os.defpath)
         refused = pytest.raises(ValueError, match="runs this session and is in")
         sandbox = str(tmp_path / "none.json")
-        project = Path(sys.prefix).parent
-        # The second spelling opens the same folder on a disk that ignores letter case.
-        for spelled in filter(os.path.exists, [str(project), str(project).swapcase()]):
-            with refused:
-                WorkstationBridge(api_key="k", workspace=spelled).create_driver()
-            with refused:
-                WorkstationBridge(api_key="k", workspace=spelled, sandbox=sandbox).preflight()
         srt = tmp_path / "project" / "node_modules" / ".bin" / "srt"
         srt.parent.mkdir(parents=True)
         srt.write_text("#!/bin/sh\n")
@@ -1648,10 +1667,10 @@ class TestDriverInterfaces:
         built_in = applied()
         assert srt.exists() and str(srt.parents[1]) in built_in["filesystem"]["denyWrite"]
         assert not settings.exists()
-        assert built_in["filesystem"]["allowWrite"][0] == str((tmp_path / "workspace").resolve())
+        assert str((tmp_path / "workspace").resolve()) in built_in["filesystem"]["allowWrite"]
         assert {"~/Library/Keychains", "~/.npmrc", str(settings.parent)} < set(built_in["filesystem"]["denyRead"])
-        assert "allowGitConfig" not in built_in["filesystem"]
-        assert built_in["network"]["allowedDomains"] == workstation.STARTER_REGISTRIES
+        assert not built_in["filesystem"]["allowGitConfig"]
+        assert built_in["network"]["allowedDomains"] == workstation.STARTER_DOMAINS
         assert built_in["network"]["allowUnixSockets"] == [str(Path("/tmp/cua.sock").resolve())]
         unset = {variable["name"] for variable in built_in["credentials"]["envVars"]}
         assert "SOME_API_KEY" in unset and not unset & {"PASSED_TOKEN", "PATH", "HOME"}
@@ -1678,7 +1697,8 @@ class TestDriverInterfaces:
         monkeypatch.setattr(workstation, "shell_sandbox", shell_sandbox)
         monkeypatch.setattr(workstation, "_host_cua", lambda environment: {})
         monkeypatch.setattr(tempfile, "tempdir", str(workspace))
-        with WorkstationBridge(api_key="k", workspace=str(workspace)).create_driver() as driver:
+        bridge = WorkstationBridge(api_key="k", workspace=str(workspace))
+        with bridge.create_driver() as driver:
             rules = Path(driver.execute('echo "$SRT_SETTINGS"').stdout.strip())
         assert str(tmp_path / ".config" / "hai") in json.loads(rules.read_text())["filesystem"]["denyWrite"]
 
@@ -1774,25 +1794,51 @@ class TestDriverInterfaces:
     @pytest.mark.skipif(
         shutil.which("srt") is None, reason="needs Anthropic's sandbox-runtime on PATH, and the network"
     )
-    def test_workstation_built_in_rules_install_packages_and_keep_secrets_out_of_reach(self, tmp_path, monkeypatch):
+    def test_workstation_built_in_rules_let_dev_work_through_and_keep_secrets_and_their_own_rules_out_of_reach(
+        self, tmp_path, monkeypatch
+    ):
         pytest.importorskip("hai_drivers.code_sandbox.local.sandbox_runtime")
         from hai_agents_local import workstation
 
         monkeypatch.setenv("SOME_API_KEY", "s")
         monkeypatch.setattr(workstation, "_host_cua", lambda environment: {})
-        workspace = tmp_path / "workspace"
-        subprocess.run(["git", "init", "-q", str(workspace / "repo")], check=True)
+        desktop, documents = tmp_path / "Desktop", tmp_path / "Documents"
+        monkeypatch.setattr(workstation, "_sessions", lambda: desktop / "hai")
+        monkeypatch.setattr(workstation, "STARTER_WRITABLE", [str(desktop), str(documents)])
+        repos = [desktop / "repo", documents / "repo"]
+        for repo in repos:
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        (documents / "plain").mkdir()
+        temp = Path(tempfile.gettempdir()).resolve()
+        served = (
+            "import socket; server = socket.create_server(('127.0.0.1', 0)); "
+            "socket.create_connection(server.getsockname())"
+        )
         commands = {
             "pip": "python3 -m venv v && v/bin/pip install -q idna && v/bin/python -c 'import idna'",
             "npm": "npm init -y > /dev/null && npm install --silent is-number && node -e 'require(\"is-number\")'",
-            "git": "cd repo && touch a && git add a && git -c user.name=a -c user.email=a@b.c commit -qm first",
-            "config": "cd repo && ! git config core.fsmonitor 'touch escaped'",
+            "git": "git init -q fresh && git clone -q --depth 1 https://github.com/octocat/Hello-World.git hello",
+            "localhost": f'python3 -c "{served}"',
             "token": 'test -z "$SOME_API_KEY"',
             "secrets": "! ls ~/.ssh && ! head -c 1 ~/Library/Keychains/login.keychain-db",
-            "elsewhere": f"! touch {tmp_path}/escaped && ! curl -sf -m 10 https://example.com",
+            "elsewhere": "! mkdir ~/hai-sandbox-escaped && ! curl -sf -m 10 https://example.com",
+            "projects": " && ".join(
+                f"! git -C {repo} config core.fsmonitor x && ! mv {repo}/.git {repo}/g" for repo in repos
+            )
+            + f" && ! touch {documents}/plain/.git && ! touch {desktop}/hai/.git",
+            "host files": f"! touch /tmp/desk.hai-escaped && ! touch {temp}/hai-escaped",
         }
-        bridge = WorkstationBridge(api_key="k", workspace=str(workspace), sandbox=str(tmp_path / "none.json"))
+        if sys.platform == "darwin":
+            commands["documents"] = f"echo saved > {documents}/plain/notes.txt"
+        bridge = WorkstationBridge(
+            api_key="k",
+            workspace=str(desktop / "hai" / "s"),
+            sandbox=str(tmp_path / "none.json"),
+            connections=[],
+            environment_variables={"CUA_MAX_IMAGE_DIMENSION": "1920"},
+        )
         bridge._driver = bridge.create_driver()
+        commands["own rules"] = f"! touch {Path(bridge._starter.name) / 'sandbox.json'} && ! touch {sys.prefix}/escaped"
         try:
             failed = {
                 name: result or error
@@ -1802,6 +1848,42 @@ class TestDriverInterfaces:
             }
         finally:
             bridge._driver.close()
+        assert not failed
+
+    @pytest.mark.skipif(
+        sys.platform != "darwin" or shutil.which("srt") is None, reason="needs macOS and Anthropic's sandbox-runtime"
+    )
+    @pytest.mark.parametrize("on_desktop", [True, False])
+    def test_workstation_built_in_rules_let_git_work_in_a_linked_worktree_and_keep_its_repository_settings_shut(
+        self, tmp_path, monkeypatch, on_desktop
+    ):
+        pytest.importorskip("hai_drivers.code_sandbox.local.sandbox_runtime")
+        from hai_agents_local import workstation
+
+        monkeypatch.setattr(workstation, "_host_cua", lambda environment: {})
+        desktop = tmp_path / "Desktop"
+        monkeypatch.setattr(workstation, "STARTER_WRITABLE", [str(desktop)])
+        # The temporary folders are open on macOS: a repository off the desktop goes in the home folder.
+        with tempfile.TemporaryDirectory(dir=Path.home(), prefix=".hai-test-") as elsewhere:
+            repo = (desktop if on_desktop else Path(elsewhere)) / "repo"
+            worktree = desktop / "worktrees" / "feature"
+            git = ["git", "-c", "user.name=a", "-c", "user.email=a@b.c", "-C", str(repo)]
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "first"], check=True)
+            subprocess.run([*git, "worktree", "add", "-q", str(worktree)], check=True)
+            module = repo / ".git" / "modules" / "lib"
+            module.mkdir(parents=True)
+            (module / "config").write_text("")
+            commands = {
+                "commit": "touch a && git add a && git -c user.name=a -c user.email=a@b.c commit -qm second",
+                "settings": f"! git config core.fsmonitor x && ! touch {repo}/.git/hooks/pre-commit && ! touch {module}/config",
+                "pointer": f"! (echo x >> .git) && ! (echo x >> {repo}/.git/worktrees/feature/commondir)",
+            }
+            bridge = WorkstationBridge(
+                api_key="k", workspace=str(worktree), sandbox=str(tmp_path / "none.json"), connections=[]
+            )
+            with bridge.create_driver() as driver:
+                failed = {name: result for name, command in commands.items() if driver.execute(command).exit_code}
         assert not failed
 
 
