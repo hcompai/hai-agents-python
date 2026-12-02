@@ -391,7 +391,7 @@ with `session.approve(call_id)` or `session.deny(call_id, message)`.
 
 Every command runs inside Anthropic's [sandbox-runtime](https://github.com/anthropics/sandbox-runtime) where the
 machine has it. It writes the workspace (on macOS also the temporary folders, Downloads, Desktop and Documents),
-reaches code hosts, package registries and docs sites, and cannot read your credential files; `desk`, `web` and the
+reaches code hosts, package registries and docs sites, and denies common credential paths; `desk`, `web` and the
 `cua` daemon run outside it, as you. On macOS commands also reach the services on this machine's local ports,
 Chrome's debugging port included. macOS downloads it on the first session; Linux and Windows run commands as you
 until you install it.
