@@ -40,41 +40,54 @@ class EscListener(Protocol):
     def stop(self) -> None: ...
 
 
-def request_stop(now: float | None = None) -> None:
+def request_stop(now: float | None = None, path: Path | None = None) -> None:
     """File a stop request for any in-flight local turn on this machine."""
-    STOP_PATH.parent.mkdir(parents=True, exist_ok=True)
-    STOP_PATH.write_text(str(now if now is not None else time.time()), encoding="utf-8")
+    path = path or STOP_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(str(now if now is not None else time.time()), encoding="utf-8")
+
+
+def _esc_path() -> Path:
+    return STOP_PATH.with_name("esc")
 
 
 def _stop_on_double_esc() -> None:
     """Never raises: an exception in a key-listener callback silently disarms the kill switch."""
     logger.warning("double-Esc detected; requesting stop")
     try:
-        request_stop()
+        request_stop(path=_esc_path())
     except Exception:
         logger.warning("could not file the kill-switch stop", exc_info=True)
 
 
+def _filed_after(path: Path, since: float) -> bool:
+    # Total by design: an unreadable or malformed channel reads as "no stop", never a crash.
+    try:
+        return float(path.read_text(encoding="utf-8")) > since
+    except (OSError, ValueError):
+        return False
+
+
+_esc_obeyed_at = 0.0
+
+
 class StopSentinel:
-    """Reads the shared stop file; only stops filed after ``started_at`` count, so stale files are inert."""
+    """Whether a stop this process obeys came after ``started_at``, so stale files are inert."""
 
     def __init__(self, started_at: float) -> None:
         self._started_at = started_at
 
     def stop_requested(self) -> bool:
-        # Total by design: an unreadable or malformed channel reads as "no stop", never a crash.
-        try:
-            requested_at = float(STOP_PATH.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return False
-        return requested_at > self._started_at
+        return _esc_obeyed_at > self._started_at or _filed_after(STOP_PATH, self._started_at)
 
 
 class StopWatcher:
-    """Daemon thread polling the stop channel; runs ``on_stop`` once when a stop is filed, then ends."""
+    """Daemon thread polling the stop channel; runs ``on_stop`` once at a stop, or a double-Esc while ``driving()``."""
 
-    def __init__(self, on_stop: Callable[[], None]) -> None:
+    def __init__(self, on_stop: Callable[[], None], driving: Callable[[], bool] = lambda: True) -> None:
         self._sentinel = StopSentinel(time.time())
+        self._esc_since = time.time()
+        self._driving = driving
         self._on_stop = on_stop
         self._done = threading.Event()
         self._thread = threading.Thread(target=self._poll, daemon=True, name="hai-stop-watcher")
@@ -86,12 +99,22 @@ class StopWatcher:
 
     def _poll(self) -> None:
         while not self._done.wait(STOP_POLL_S):
-            if self._sentinel.stop_requested():
+            if self._sentinel.stop_requested() or self._esc_obeyed():
                 self._done.set()
                 try:
                     self._on_stop()
                 except Exception:
                     logger.exception("kill-switch stop handler failed")
+
+    def _esc_obeyed(self) -> bool:
+        global _esc_obeyed_at
+        if not self._driving():
+            self._esc_since = time.time()
+            return False
+        if not _filed_after(_esc_path(), self._esc_since):
+            return False
+        _esc_obeyed_at = time.time()
+        return True
 
     def stop(self) -> None:
         self._done.set()

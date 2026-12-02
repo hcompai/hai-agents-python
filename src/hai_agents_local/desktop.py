@@ -19,21 +19,16 @@ DEFAULT_MAX_WIDTH = 1920
 DEFAULT_IMAGE_FORMAT: ImageFormat = "jpeg"
 DEFAULT_QUALITY = 85
 
+INSTALL_HINT = "Local desktop control requires hai-drivers>=0.1.2. Install with: pip install 'hai-agents[desktop]'"
 
-def ensure_macos_input_permissions(prompt: bool = True) -> None:
-    """Fail fast when macOS would silently drop synthesized input, triggering the native grant prompts.
 
-    Accessibility and Screen Recording are independent TCC grants; without the former, pyautogui
-    events are dropped with no error and an agent burns steps on screenshots that never change.
-    Prompting must happen on the main thread; pass prompt=False when checking from a worker.
-    """
+def missing_macos_input_permissions(prompt: bool = True, install_hint: str = INSTALL_HINT) -> list[str]:
+    """The grants macOS withholds from this process to drive the desktop; prompts show on the main thread only."""
     try:
         from ApplicationServices import AXIsProcessTrustedWithOptions, kAXTrustedCheckOptionPrompt
         from Quartz import CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess
     except ImportError as exc:
-        raise ImportError(
-            "Local desktop control requires the desktop extra. Install with: pip install 'hai-agents[desktop]'"
-        ) from exc
+        raise ImportError(install_hint) from exc
 
     prompt = prompt and threading.current_thread() is threading.main_thread()
     missing = []
@@ -41,13 +36,24 @@ def ensure_macos_input_permissions(prompt: bool = True) -> None:
         missing.append("Accessibility (moves the mouse and types)")
     if not (CGPreflightScreenCaptureAccess() or (prompt and CGRequestScreenCaptureAccess())):
         missing.append("Screen Recording (reads the screen)")
-    if missing:
+    return missing
+
+
+def macos_grant_hint(missing: list[str]) -> str:
+    """How to give this process the `missing` grants."""
+    return (
+        f"Missing permissions: {'; '.join(missing)}. Grant them to the app that runs Python (your terminal) in "
+        "System Settings > Privacy & Security > Accessibility and Screen Recording, then restart that app; "
+        "grants only apply to a fresh process. "
+        f"Open the panes directly: {ACCESSIBILITY_SETTINGS_URL} and {SCREEN_RECORDING_SETTINGS_URL}"
+    )
+
+
+def ensure_macos_input_permissions(prompt: bool = True) -> None:
+    """Fail fast when macOS would silently drop synthesized input, triggering the native grant prompts."""
+    if missing := missing_macos_input_permissions(prompt):
         raise PermissionError(
-            "macOS blocks this Python process from controlling the desktop. Missing permissions: "
-            + "; ".join(missing)
-            + ". Grant them to the app that runs Python (your terminal) in System Settings -> "
-            "Privacy & Security, then restart that app and run again; grants only apply to a fresh process. "
-            f"Open the panes directly: {ACCESSIBILITY_SETTINGS_URL} and {SCREEN_RECORDING_SETTINGS_URL}"
+            f"macOS blocks this Python process from controlling the desktop. {macos_grant_hint(missing)}"
         )
 
 
@@ -90,9 +96,7 @@ class PyautoguiDesktopBridge(LocalBridge["DesktopDriverInterface"]):
             from hai_drivers.desktop.local import LocalDesktopDriver
             from hai_drivers.desktop.scaled import ScaledDesktopDriver
         except ImportError as exc:
-            raise ImportError(
-                "Local desktop control requires hai-drivers>=0.1.2. Install with: pip install 'hai-agents[desktop]'"
-            ) from exc
+            raise ImportError(INSTALL_HINT) from exc
         if sys.platform == "darwin":
             # create_driver runs on a bridge worker thread, where TCC prompts cannot appear;
             # preflight() prompted earlier on the caller's thread, so only re-check here.

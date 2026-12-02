@@ -359,8 +359,9 @@ given by name. `client.auto_bridges = False` leaves both out, for a worker that 
 longer read, and a session fails while it is set.
 
 One agent drives this machine's desktop at a time: a second process asking for a desktop bridge fails fast instead of
-sharing the mouse. `holo local stop` stops every local turn on the machine; so does a double Esc
-once `hai_agents_local.killswitch.arm_esc_listener()` is armed (macOS, Windows, and X11 Linux).
+sharing the mouse. Shell sessions run side by side, and a command of one that moves the mouse is refused while another
+moved it within the last minute. `holo local stop` stops every local turn on the machine; a double Esc, once
+`hai_agents_local.killswitch.arm_esc_listener()` is armed (macOS, Windows, and X11 Linux), stops those moving the mouse.
 
 ### Code on this machine
 
@@ -381,6 +382,8 @@ A folder that holds the Python environment `hai-agents` runs from is refused, si
 install `hai-agents` outside the project, with `uv tool install` or `pipx`, or name a folder that does not hold it.
 A folder on `PATH` that is in the workspace, such as an activated `.venv/bin`, is taken off `PATH` for the process
 and the agent's commands, with a warning: the agent calls a program there by its path, as in `.venv/bin/pytest`.
+The agent's `PATH` is yours behind a folder of the session's own programs, `desk` and its commands, `cua`, `web`,
+`rg` and `holotab`: its `python3` and `pip` are yours, not the Python `hai-agents` runs on.
 
 `h/holo-code` asks before each command, as does any agent with `command_approval: "required"`: `y` runs it, `a` runs
 it and adds it to `~/.config/hai/allowed-commands`, `n` refuses. From code, read `result.pending_approvals` and answer

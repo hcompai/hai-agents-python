@@ -29,6 +29,7 @@ from hai_agents.sessions.client import AsyncSessionsClient, SessionsClient
 from hai_agents.sessions.types.send_session_messages_request_body import SendSessionMessagesRequestBody
 from hai_agents.types.session_status import SessionStatus
 
+from . import desktop_lock
 from .bridge import LocalBridge, TokenSource
 from .config import refuse_unread_settings
 from .killswitch import StopWatcher
@@ -351,7 +352,7 @@ def _ensure_stop_watcher() -> StopWatcher:
     global _stop_watcher
     with _exit_lock:
         if _stop_watcher is None or not _stop_watcher.active:
-            _stop_watcher = StopWatcher(_panic_stop)
+            _stop_watcher = StopWatcher(_panic_stop, driving=desktop_lock.held_here)
         return _stop_watcher
 
 
@@ -565,6 +566,10 @@ class LocalSessionsClient(_LocalSessionsState, SessionsClient):
 
     @functools.wraps(SessionsClient.create_session)
     def create_session(self, **kwargs: typing.Any) -> typing.Any:
+        return self._prepare_session(**kwargs)()
+
+    def _prepare_session(self, **kwargs: typing.Any) -> typing.Callable[[], typing.Any]:
+        """Preflight bridges on this thread, where macOS prompts can show; the returned call starts the session."""
         if self._hold is not None:
             self._hold.reacquire()
             if kwargs.get("agent") is not None:
@@ -578,6 +583,11 @@ class LocalSessionsClient(_LocalSessionsState, SessionsClient):
         if bridges:
             _apply_runaway_budgets(kwargs)
             _name_connections(kwargs, bridges)
+        for bridge in bridges:
+            bridge.preflight()
+        return functools.partial(self._start_session, bridges, kwargs)
+
+    def _start_session(self, bridges: typing.List[LocalBridge], kwargs: typing.Dict[str, typing.Any]) -> typing.Any:
         stop_watcher = _ensure_stop_watcher() if bridges else None
         watcher = _LossWatcher(bridges)
         started = ensure_bridges(bridges)

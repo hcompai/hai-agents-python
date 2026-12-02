@@ -31,7 +31,8 @@ TokenSource = Union[str, Callable[[], str], Callable[[], Awaitable[str]]]
 
 LONG_POLL_SECONDS = 20
 # The platform holds a command poll for up to LONG_POLL_SECONDS. The client waits well past that: a command
-# handed to a poll that already timed out on this side is lost, and its caller waits out the command timeout.
+# handed to a poll that already timed out on this side comes back only when the platform hands it out again, seconds
+# later.
 LONG_POLL_READ_TIMEOUT_MARGIN_S = 15.0
 LONG_POLL_READ_TIMEOUT_S = LONG_POLL_SECONDS + LONG_POLL_READ_TIMEOUT_MARGIN_S
 MIN_POLL_INTERVAL_S = 1.0
@@ -77,7 +78,10 @@ class LocalBridge(ABC, Generic[DriverT]):
     verify_runtime: bool = False
     """Reject responses not HMAC-proven with api_key; requires api_key to be the local runtime's token string."""
     drives_desktop: bool = False
-    """Holds the machine-wide desktop claim while serving, so two agents never share one mouse."""
+    """Moves this machine's mouse and keyboard: arms the kill switch and takes the machine-wide desktop claim, so two
+    agents never share one mouse."""
+    claims_desktop_on_input: ClassVar[bool] = False
+    """Holds the desktop claim only around the commands that move the real input; else for as long as it serves."""
     connections: Sequence[Connection] = ()
     """The MCP servers this bridge serves to the agent's shell, named in the session request."""
 
@@ -104,6 +108,7 @@ class LocalBridge(ABC, Generic[DriverT]):
         self.on_crash: Callable[[], None] | None = None
         self._driver: DriverT | None = None
         self._stop_event = asyncio.Event()
+        self._desktop = DesktopClaim()
         self._results: OrderedDict[str, tuple[Json, str | None]] = OrderedDict()
 
     def preflight(self) -> None:
@@ -132,18 +137,21 @@ class LocalBridge(ABC, Generic[DriverT]):
     async def interrupt_driver(self) -> None:
         """Stop run-owned work; drivers without owned processes need no special action."""
 
+    def teardown(self) -> None:
+        """Remove what serving left on this machine beside the driver."""
+
     async def run(self) -> None:
-        """Serve commands until stopped; raises AuthError on a bad key, DesktopBusyError when another agent holds the desktop."""
+        """Serve commands until stopped; raises AuthError on a bad key, DesktopBusyError when the desktop is taken at start."""
         # An asyncio.Event binds to the loop it is first awaited on; a restarted bridge runs on a new loop.
         self._stop_event = asyncio.Event()
-        claim = DesktopClaim() if self.drives_desktop else None
-        if claim is not None and not await claim.acquire(self._stop_event):
+        self._desktop = DesktopClaim()
+        at_start = self.drives_desktop and not self.claims_desktop_on_input
+        if at_start and not await self._desktop.acquire(self._stop_event):
             return
         try:
             await self._serve()
         finally:
-            if claim is not None:
-                claim.release()
+            self._desktop.release()
 
     async def _serve(self) -> None:
         options: dict[str, Any] = {
@@ -172,6 +180,10 @@ class LocalBridge(ABC, Generic[DriverT]):
                     release()
                 except Exception:
                     logger.warning("driver teardown failed", exc_info=True)
+            try:
+                self.teardown()
+            except Exception:
+                logger.warning("bridge teardown failed", exc_info=True)
 
     async def _open_channel(self, exchange: CommandExchange) -> bool:
         """Open the command channel, retrying rate limits and transient failures with jittered backoff.
@@ -211,7 +223,7 @@ class LocalBridge(ABC, Generic[DriverT]):
                     "channel setup failed (attempt %d/%d): %s; retrying in %.1fs",
                     attempt,
                     CHANNEL_SETUP_ATTEMPTS,
-                    exc,
+                    _reason(exc),
                     backoff,
                 )
                 if await self._interruptible_sleep(backoff):
@@ -268,9 +280,7 @@ class LocalBridge(ABC, Generic[DriverT]):
                         retry_delay,
                     )
                 else:
-                    logger.warning(
-                        "connection error: %s; retrying in %.0fs", str(exc) or type(exc).__name__, retry_delay
-                    )
+                    logger.warning("connection error: %s; retrying in %.0fs", _reason(exc), retry_delay)
                 if await self._interruptible_sleep(retry_delay):
                     break
                 retry_delay = min(retry_delay * 2, MAX_RECONNECT_DELAY_S)
@@ -352,8 +362,8 @@ class LocalBridge(ABC, Generic[DriverT]):
             return None, f"command {name!r} is not supported by this driver"
         except Exception as exc:
             level = logging.INFO if self._is_expected(exc) else logging.WARNING
-            logger.log(level, "command %s raised: %s", name, exc)
-            return None, str(exc)
+            logger.log(level, "command %s raised: %s", name, _reason(exc))
+            return None, _reason(exc)
         try:
             return serialize_result(result), None
         except Exception as exc:
@@ -405,7 +415,7 @@ class LocalBridge(ABC, Generic[DriverT]):
                 if attempt == POST_RESULT_RETRIES:
                     raise
                 delay = 0.5 * (attempt + 1)
-                logger.warning("post result for %s failed (attempt %d): %s", command_id, attempt + 1, exc)
+                logger.warning("post result for %s failed (attempt %d): %s", command_id, attempt + 1, _reason(exc))
             if await self._interruptible_sleep(delay):
                 return
 
@@ -416,3 +426,8 @@ class LocalBridge(ABC, Generic[DriverT]):
         except (TimeoutError, asyncio.TimeoutError):
             return False
         return True
+
+
+def _reason(exc: Exception) -> str:
+    """What we say of `exc`: its message, else its type, as httpx timeouts and resets carry none."""
+    return str(exc) or type(exc).__name__
