@@ -31,7 +31,8 @@ TokenSource = Union[str, Callable[[], str], Callable[[], Awaitable[str]]]
 
 LONG_POLL_SECONDS = 20
 # The platform holds a command poll for up to LONG_POLL_SECONDS. The client waits well past that: a command
-# handed to a poll that already timed out on this side is lost, and its caller waits out the command timeout.
+# handed to a poll that already timed out on this side comes back only when the platform hands it out again, seconds
+# later.
 LONG_POLL_READ_TIMEOUT_MARGIN_S = 15.0
 LONG_POLL_READ_TIMEOUT_S = LONG_POLL_SECONDS + LONG_POLL_READ_TIMEOUT_MARGIN_S
 MIN_POLL_INTERVAL_S = 1.0
