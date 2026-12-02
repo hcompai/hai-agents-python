@@ -65,7 +65,60 @@ cua
 # `mcporter list` names the MCP servers in mcp.json, beside this file, and their tools: it reads, and changes nothing.
 mcporter list
 """
-STARTER_REGISTRIES = ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org"]
+STARTER_DOMAINS = [
+    "github.com",
+    "*.github.com",
+    "*.githubusercontent.com",
+    "*.github.io",
+    "ghcr.io",
+    "gitlab.com",
+    "*.gitlab.com",
+    "bitbucket.org",
+    "pypi.org",
+    "files.pythonhosted.org",
+    "conda.anaconda.org",
+    "repo.anaconda.com",
+    "huggingface.co",
+    "*.huggingface.co",
+    "*.hf.co",
+    "registry.npmjs.org",
+    "registry.yarnpkg.com",
+    "repo.yarnpkg.com",
+    "nodejs.org",
+    "crates.io",
+    "*.crates.io",
+    "static.rust-lang.org",
+    "sh.rustup.rs",
+    "proxy.golang.org",
+    "sum.golang.org",
+    "go.dev",
+    "*.go.dev",
+    "rubygems.org",
+    "*.rubygems.org",
+    "repo.maven.apache.org",
+    "repo1.maven.org",
+    "*.gradle.org",
+    "packagist.org",
+    "repo.packagist.org",
+    "api.nuget.org",
+    "formulae.brew.sh",
+    "docker.io",
+    "*.docker.io",
+    "*.docker.com",
+    "*.python.org",
+    "docs.rs",
+    "*.readthedocs.io",
+    "developer.mozilla.org",
+    "developer.apple.com",
+    "learn.microsoft.com",
+    "stackoverflow.com",
+    "*.stackexchange.com",
+    "*.wikipedia.org",
+    "arxiv.org",
+]
+# Only macOS opens these: its sandbox alone reads the patterns that keep the projects in them from rewriting their own
+# git and editor settings.
+STARTER_WRITABLE = ["Downloads", "Desktop", "Documents"]
 STARTER_SECRETS = [
     "~/.ssh",
     "~/.aws",
@@ -78,9 +131,31 @@ STARTER_SECRETS = [
     "~/.git-credentials",
     "~/.docker/config.json",
     "~/.npmrc",
+    "~/.yarnrc",
+    "~/.yarnrc.yml",
     "~/.pypirc",
     "~/.pip",
     "~/.config/pip",
+    "~/.local/share/uv/credentials",
+    "~/.config/pypoetry/auth.toml",
+    "~/Library/Application Support/pypoetry/auth.toml",
+    "~/.cache/huggingface/token",
+    "~/.cache/huggingface/stored_tokens",
+    "~/.huggingface/token",
+    "~/.cargo/credentials",
+    "~/.cargo/credentials.toml",
+    "~/.gem/credentials",
+    "~/.bundle/config",
+    "~/.local/share/gem/credentials",
+    "~/.m2/settings.xml",
+    "~/.m2/settings-security.xml",
+    "~/.gradle/gradle.properties",
+    "~/.nuget/NuGet/NuGet.Config",
+    "~/.config/NuGet/NuGet.Config",
+    "~/.composer/auth.json",
+    "~/.config/composer/auth.json",
+    "~/.config/glab-cli",
+    "~/.config/hub",
     "~/.codex",
     "~/.claude.json",
     "~/.cursor/mcp.json",
@@ -94,6 +169,11 @@ STARTER_SECRETS = [
 ]
 _SECRET_NAME = re.compile(r"API_?KEY|ACCESS_KEY|PRIVATE_KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL", re.IGNORECASE)
 _SECRET_URL = re.compile(r"://[^/\s:@]+:[^/\s@]+@")
+# Every folder a session keeps in the temporary one starts so, and no command writes any of them.
+_OWN = "hai-"
+# What `desk`, `web` and the `cua` daemon write in /tmp, as the user and outside the sandbox: a link planted there would
+# have them write elsewhere.
+_HOST_TEMP = ["screenshots", "desk.*", "desk-*", "web.*", "web-*", "cua-cli-*/*.*"]
 # Fits in a stop's join (manager.STOP_JOIN_TIMEOUT_S) beside the interrupted command's answer.
 HELPER_TIMEOUT_S = 5.0
 _ATTACHED = re.compile(r"^@@attach[ \t]+(.+?)[ \t]*$", re.MULTILINE)
@@ -113,9 +193,14 @@ _READS_THE_SCREEN = frozenset({"screenshot", "settle", "zoom", "show", "windows"
 
 def _workspace(session_id: str) -> Path:
     """The current folder; a new one under ~/hai when that is the home folder or above it."""
-    here, home = Path.cwd().resolve(), Path.home()
-    above = here == Path(here.anchor) or home.resolve().is_relative_to(here)
-    return home / "hai" / session_id if above else here
+    here = Path.cwd().resolve()
+    above = here == Path(here.anchor) or Path.home().resolve().is_relative_to(here)
+    return _sessions() / session_id if above else here
+
+
+def _sessions() -> Path:
+    """Where each session that starts in the home folder, or above it, gets a workspace of its own."""
+    return Path.home() / "hai"
 
 
 class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
@@ -161,17 +246,19 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             sandbox: This machine's sandbox-runtime settings file; defaults to ``sandbox.json`` beside the stored
                 credentials. Every command runs under ``srt`` by its rules: it writes in the workspace and reaches
                 the ``cua`` daemon, which this bridge starts outside the sandbox. Where that file does not exist,
-                the rules are the built-in ones: the package registries reachable, the usual credential files
-                unreadable, the environment's tokens unset. ``False`` runs commands unconfined. A Mac without
-                ``srt`` downloads it under ``~/.hai`` on its first session. Where there is none and none to
-                download, the default sandbox gives way with a warning and commands run unconfined; one asked for
-                here, by the agent or by a settings file of the machine's own fails the session.
+                the rules are the built-in ones: code hosts, package registries and docs sites reachable, on macOS
+                Downloads, Desktop, Documents, the temporary folders and local ports open, git config writable in a
+                workspace of the session's own, the usual credential files unreadable, the environment's tokens
+                unset. ``False`` runs commands unconfined. A Mac without ``srt`` downloads it under ``~/.hai`` on its
+                first session. Where there is none and none to download, the default sandbox gives way with a
+                warning and commands run unconfined; one asked for here, by the agent or by a settings file of the
+                machine's own fails the session.
             require_approval: Hold commands for approval by the allowlist beside the stored credentials, which
                 ``always allow`` adds to.
             allowed_commands: Prefixes that run without approval besides that file's.
             require_sandbox: Serve no session whose commands would run unconfined.
-            allowed_domains: Hosts the built-in rules let commands reach besides the registries.
-            writable_folders: Folders the built-in rules let commands write besides the workspace.
+            allowed_domains: Hosts the built-in rules let commands reach besides their own.
+            writable_folders: Folders the built-in rules let commands write besides their own.
             only: Programs the shell runs, refusing every other command with no approval to wait for; the
                 allowlists and the sandbox then do not apply, and the bridge leaves the screen to other agents.
             connections: The MCP servers the shell reaches with ``mcporter``; defaults to ``mcp.json`` beside the
@@ -186,7 +273,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             # `web` reaches Chrome over its debugging socket, outside any sandbox and without the screen.
             sandbox, require_sandbox = False, False
         if self.only:
-            self.workspace = Path.home() / "hai" / self.session_id
+            self.workspace = _sessions() / self.session_id
         elif workspace:
             self.workspace = Path(workspace).expanduser().absolute()
         else:
@@ -240,7 +327,8 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         cua, web, rg, holotab = (shutil.which(cli, path=beside) for cli in ("cua", "web", "rg", "holotab"))
         # A file on Windows only: the bash beside `git`, which is looked up there in the current folder first.
         shell = [bash()] if os.path.dirname(bash()) else []
-        _refuse_what_runs_the_session(self.workspace, [desk, cua, web, holotab, *shell])
+        programs = [desk, cua, web, holotab, *shell]
+        _refuse_what_runs_the_session(self.workspace, shell)
         tools = self._shell_programs(desk=desk, cua=cua, web=web, rg=rg, holotab=holotab)
         logger.info("workstation workspace: %s", self.workspace)
         environment = {
@@ -281,14 +369,19 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
                 f"MCP servers need the sandbox, so their keys stay out of the agent's shell. {SANDBOX_HINT}"
             )
         if srt:
-            from hai_drivers.code_sandbox.local.sandbox_runtime import SandboxRuntime
+            from hai_drivers.code_sandbox.local.sandbox_runtime import SandboxRuntime, launch
 
             settings, config = Path(self.sandbox).expanduser(), credentials_path().parent
+            running = _what_runs_the_session([*programs, *launch(srt)])
+            worked_on = [path for path in running if _holds(self.workspace, path) or _holds(path, self.workspace)]
+            if worked_on:
+                logger.warning("%s holds code that runs outside the sandbox; commands can change it", self.workspace)
             protected = [
                 config,
                 tools,
                 *filter(Path.exists, [SRT_HOME]),
                 *([allowed] if allowed else []),
+                *(path for path in running if path not in worked_on),
             ]
             for guard in protected:
                 _refuse_a_guard_in(self.workspace, guard)
@@ -325,7 +418,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             else:
                 rules = "the built-in rules" + f", and may {' and '.join(asked)} as the agent asks" * bool(asked)
                 rules += f"; a {settings} replaces them"
-                built_in = _starter_sandbox(self.environment_variables, self.allowed_domains)
+                built_in = _starter_sandbox(self.workspace, self.environment_variables, self.allowed_domains)
                 settings = self._starter_settings(
                     config,
                     (
@@ -377,7 +470,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         self._resolver = Resolver(self.connections)
         self._resolver.start()
         folder = _private_temp(self.workspace)
-        self._mcporter = tempfile.TemporaryDirectory(prefix="hai-mcp-", dir=folder)
+        self._mcporter = tempfile.TemporaryDirectory(prefix=f"{_OWN}mcp-", dir=folder)
         variables, tools = shell_tools(Path(self._mcporter.name), self._resolver)
         environment.update(variables)
         environment["PATH"] = os.pathsep.join([str(tools), environment["PATH"]])
@@ -393,7 +486,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
 
     def _shell_programs(self, desk: str, **programs: str | None) -> Path:
         """The folder of what this session adds to the shell's PATH: `desk`, its aliases, and the found `programs`."""
-        self._tools = tempfile.TemporaryDirectory(prefix="hai-bin-", dir=_private_temp(self.workspace))
+        self._tools = tempfile.TemporaryDirectory(prefix=f"{_OWN}bin-", dir=_private_temp(self.workspace))
         folder = Path(self._tools.name).resolve()
         for name, program in {"desk": desk, **programs}.items():
             if program is None:
@@ -411,7 +504,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         return folder
 
     def _starter_settings(self, config: Path, rules: Mapping[str, Any]) -> Path:
-        self._starter = tempfile.TemporaryDirectory(prefix="hai-sandbox-", dir=_private_temp(self.workspace))
+        self._starter = tempfile.TemporaryDirectory(prefix=f"{_OWN}sandbox-", dir=_private_temp(self.workspace))
         settings = Path(self._starter.name) / "sandbox.json"
         settings.write_text(json.dumps(rules), encoding="utf-8")
         return settings
@@ -595,14 +688,25 @@ def _heredoc_ends(line: str) -> list[str]:
     return [word.removeprefix("-").strip("'\"") for operator, word in pairwise(tokens) if operator == "<<"]
 
 
-def _refuse_what_runs_the_session(workspace: Path, programs: Sequence[str | None]) -> None:
-    """A workspace holds none of what runs the session outside its guards: a command there could rewrite it."""
-    for program in filter(None, [sys.prefix, sys.base_prefix, __file__, *programs]):
+def _refuse_what_runs_the_session(workspace: Path, programs: Sequence[str]) -> None:
+    """A workspace holds neither the sandbox nor the shell commands run in: a command there could rewrite them."""
+    for program in programs:
         if _holds(workspace, Path(program)):
             raise ValueError(
                 f"{program} runs this session and is inside the workspace {workspace}, where the agent writes: "
-                "work in a folder that does not hold it, or install hai-agents outside this one"
+                "work in a folder that does not hold it"
             )
+
+
+def _what_runs_the_session(programs: Sequence[str | None]) -> list[Path]:
+    """This Python, what it imports from and `programs`, by every name they go by."""
+    # An empty or relative entry imports from the current folder.
+    imported = [os.path.abspath(entry) for entry in sys.path if os.path.exists(entry or os.curdir)]
+    paths = [
+        Path(path)
+        for path in filter(None, [sys.prefix, sys.base_prefix, os.path.dirname(__file__), *imported, *programs])
+    ]
+    return list(dict.fromkeys([*paths, *(path.resolve() for path in paths)]))
 
 
 def _refuse_a_guard_in(workspace: Path, guard: Path) -> None:
@@ -712,7 +816,7 @@ def _with_resolver(
     return {**rules, "network": network, "filesystem": filesystem, "credentials": credentials}
 
 
-def _starter_sandbox(passed: Mapping[str, str], domains: Sequence[str] = ()) -> dict[str, object]:
+def _starter_sandbox(workspace: Path, passed: Mapping[str, str], domains: Sequence[str] = ()) -> dict[str, object]:
     """Sandbox-runtime settings for a machine with none of its own; `passed` are the variables the host gives the agent."""
     secrets = [*STARTER_SECRETS, str(credentials_path().parent)]
     tokens = sorted(
@@ -720,11 +824,96 @@ def _starter_sandbox(passed: Mapping[str, str], domains: Sequence[str] = ()) -> 
         for name, value in os.environ.items()
         if name not in passed and (_SECRET_NAME.search(name) or _SECRET_URL.search(value))
     )
-    return {
-        "network": {"allowedDomains": [*STARTER_REGISTRIES, *domains], "deniedDomains": []},
-        "filesystem": {"denyRead": secrets, "allowWrite": [], "denyWrite": []},
+    network: dict[str, object] = {"allowedDomains": [*STARTER_DOMAINS, *domains], "deniedDomains": []}
+    filesystem: dict[str, object] = {
+        "denyRead": secrets,
+        "allowWrite": [],
+        "denyWrite": [],
+        # Git runs what a repository's settings say, as the user: only a workspace of the session's own holds none of
+        # their repositories.
+        "allowGitConfig": _holds(_sessions(), workspace),
+    }
+    rules: dict[str, object] = {
+        "network": network,
+        "filesystem": filesystem,
         "credentials": {"envVars": [{"name": name, "mode": "deny"} for name in tokens]},
     }
+    if sys.platform == "darwin":
+        filesystem["allowWrite"], filesystem["denyWrite"] = _macos_folders(workspace, passed)
+        # `pgrep` lists processes through sysmond.
+        network.update(allowLocalBinding=True, allowMachLookup=["com.apple.sysmond"])
+        rules.update(allowPty=True, enableWeakerNetworkIsolation=True)
+    return rules
+
+
+def _macos_folders(workspace: Path, passed: Mapping[str, str]) -> tuple[list[str], list[str]]:
+    """The folders the built-in rules let commands write on macOS, and the parts of them they keep shut."""
+    home, tmp, temp = Path.home(), Path("/tmp").resolve(), Path(tempfile.gettempdir()).resolve()
+    folders = [(home / name).resolve() for name in STARTER_WRITABLE if (home / name).is_dir()]
+    shut = [str(temp / f"{_OWN}*"), *(str(tmp / name) for name in _HOST_TEMP)]
+    # A path, unlike a pattern, also keeps the folders on the way to it from being moved aside: here the cua daemon's.
+    shut.append(str(_cua({**os.environ, **passed}).log_path.resolve()))
+    workspace = workspace.resolve()
+    places, opened = [workspace], []
+    if linked := _linked_worktree(workspace):
+        # Git keeps a linked worktree's index, refs and objects with the repository's own.
+        root, shared = linked
+        opened.append(str(shared))
+        shut += [str(root / ".git"), *_git_rules(shared)]
+        if shared.name == ".git" and shared.parent not in (workspace, *workspace.parents):
+            places.append(shared.parent)
+    for folder in folders:
+        # Editors run what a project's settings say, as the user.
+        shut += [str(folder / "**/.vscode"), str(folder / "**/.idea"), *_git_settings(folder, places)]
+    return [*map(str, folders), str(tmp), str(temp), *opened], shut
+
+
+def _linked_worktree(workspace: Path) -> tuple[Path, Path] | None:
+    """The root of the linked git worktree the workspace is in, and the `.git` of the repository it belongs to."""
+    root = next((place for place in (workspace, *workspace.parents) if (place / ".git").exists()), None)
+    try:
+        pointer = (root / ".git").read_text().strip() if root else ""
+        if not pointer.startswith("gitdir: "):
+            return None
+        own = root / pointer.removeprefix("gitdir: ")
+        return root, (own / (own / "commondir").read_text().strip()).resolve()
+    except OSError:
+        return None
+
+
+def _git_rules(git: Path) -> list[str]:
+    """What in a `.git`, its submodules' included, makes git run commands as the user or sends worktrees elsewhere."""
+    worktrees = sorted(path for path in (git / "worktrees").glob("*") if path.is_dir())
+    modules = sorted({path.parent for path in (git / "modules").rglob("config") if path.is_file()})
+    return [
+        *(str(folder / name) for folder in (git, *modules) for name in ("config", "config.worktree", "hooks")),
+        *(str(worktree / name) for worktree in worktrees for name in ("commondir", "config.worktree")),
+    ]
+
+
+def _git_settings(folder: Path, places: Sequence[Path]) -> list[str]:
+    """What keeps the repositories in `folder` from changing what git runs as the user, around the `places` git works in."""
+    chain = {above for place in places for above in (place, *place.parents)}
+    if folder not in chain:
+        # The whole of `.git`: a renamed one would take its settings past a narrower pattern.
+        return [] if _holds(places[0], folder) else [str(folder / "**/.git")]
+    shut = [str(place / "*/**/.git") for place in places[1:] if _holds(folder, place)]
+    for above in sorted(chain - set(places)):
+        if not _holds(folder, above):
+            continue
+        # A repository a place is in still commits: its settings are shut by paths, which keep its `.git` from being
+        # moved aside too.
+        git = above / ".git"
+        shut += _git_rules(git) if git.is_dir() else [str(git)]
+        try:
+            others = {entry.resolve() for entry in above.iterdir() if entry.is_dir() and entry != git}
+        except FileNotFoundError:
+            others = set()
+        except OSError:
+            shut += [str(above / "**/.git/**/config*"), str(above / "**/.git/**/hooks")]
+        else:
+            shut += [str(other / "**/.git") for other in sorted(others - chain)]
+    return shut
 
 
 def _cua(environment: Mapping[str, str]) -> Config:

@@ -378,8 +378,8 @@ holo -a h/holo-code "Run the tests and fix the one that fails"
 
 The agent works in the folder you start `holo` or your script from. `-w`, or `workspace=` in `run_session` and
 `start_session`, names another. Started from your home folder, it gets a folder of its own, `~/hai/<session id>`.
-A folder that holds the Python environment `hai-agents` runs from is refused, since the agent could rewrite it:
-install `hai-agents` outside the project, with `uv tool install` or `pipx`, or name a folder that does not hold it.
+A workspace that holds the Python environment `hai-agents` runs from, or code it imports, as a checkout of the SDK
+does, stays writable with a warning: the agent's commands can change code that runs outside the sandbox.
 A folder on `PATH` that is in the workspace, such as an activated `.venv/bin`, is taken off `PATH` for the process
 and the agent's commands, with a warning: the agent calls a program there by its path, as in `.venv/bin/pytest`.
 The agent's `PATH` is yours behind a folder of the session's own programs, `desk` and its commands, `cua`, `web`,
@@ -390,8 +390,11 @@ it and adds it to `~/.config/hai/allowed-commands`, `n` refuses. From code, read
 with `session.approve(call_id)` or `session.deny(call_id, message)`.
 
 Every command runs inside Anthropic's [sandbox-runtime](https://github.com/anthropics/sandbox-runtime) where the
-machine has it: it writes in the workspace only, reaches the Python and npm registries, and cannot read your
-credentials. macOS downloads it on the first session; Linux and Windows run commands as you until you install it.
+machine has it. It writes the workspace (on macOS also the temporary folders, Downloads, Desktop and Documents),
+reaches code hosts, package registries and docs sites, and denies common credential paths; `desk`, `web` and the
+`cua` daemon run outside it, as you. On macOS commands also reach the services on this machine's local ports,
+Chrome's debugging port included. macOS downloads it on the first session; Linux and Windows run commands as you
+until you install it.
 `--no-sandbox`, or `sandbox=False` in `run_session` and `start_session`, turns it off. The
 [guide](https://hub.hcompany.ai/agents-api/your-desktop/shell-mode) covers both.
 
