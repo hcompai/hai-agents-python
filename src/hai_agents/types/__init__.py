@@ -46,7 +46,8 @@ if typing.TYPE_CHECKING:
     from .attachment_data_origin import AttachmentDataOrigin
     from .attachment_event import AttachmentEvent
     from .browser import Browser
-    from .browser_mode import BrowserMode, BrowserMode_Text, BrowserMode_Visual
+    from .browser_accessibility_mode import BrowserAccessibilityMode
+    from .browser_mode import BrowserMode, BrowserMode_Accessibility, BrowserMode_Text, BrowserMode_Visual
     from .browser_network import BrowserNetwork
     from .browser_profile_list import BrowserProfileList
     from .browser_profile_read import BrowserProfileRead
@@ -94,7 +95,10 @@ if typing.TYPE_CHECKING:
     from .live_view_url_data import LiveViewUrlData
     from .live_view_url_event import LiveViewUrlEvent
     from .managed_proxy_selection import ManagedProxySelection
+    from .member_usage import MemberUsage
+    from .members_usage import MembersUsage
     from .memory_config import MemoryConfig
+    from .memory_record import MemoryRecord
     from .message_event import MessageEvent
     from .message_event_content_item import MessageEventContentItem
     from .metrics import Metrics
@@ -102,11 +106,13 @@ if typing.TYPE_CHECKING:
     from .metrics_update_event import MetricsUpdateEvent
     from .model_cost import ModelCost
     from .model_usage import ModelUsage
+    from .my_usage import MyUsage
     from .observation_event import ObservationEvent
     from .one_password_config import OnePasswordConfig
     from .page_agent import PageAgent
     from .page_agent_revision_record import PageAgentRevisionRecord
     from .page_environment_revision_record import PageEnvironmentRevisionRecord
+    from .page_memory_record import PageMemoryRecord
     from .page_schedule_record import PageScheduleRecord
     from .page_schedule_run_record import PageScheduleRunRecord
     from .page_session_event import PageSessionEvent
@@ -198,6 +204,8 @@ if typing.TYPE_CHECKING:
     from .tool_result_event_kind import ToolResultEventKind
     from .trajectory_event import TrajectoryEvent
     from .trajectory_status import TrajectoryStatus
+    from .usage_day import UsageDay
+    from .usage_totals import UsageTotals
     from .user_message_batch import UserMessageBatch
     from .user_message_event import UserMessageEvent
     from .user_message_event_type import UserMessageEventType
@@ -261,7 +269,9 @@ _dynamic_imports: typing.Dict[str, str] = {
     "AttachmentDataOrigin": ".attachment_data_origin",
     "AttachmentEvent": ".attachment_event",
     "Browser": ".browser",
+    "BrowserAccessibilityMode": ".browser_accessibility_mode",
     "BrowserMode": ".browser_mode",
+    "BrowserMode_Accessibility": ".browser_mode",
     "BrowserMode_Text": ".browser_mode",
     "BrowserMode_Visual": ".browser_mode",
     "BrowserNetwork": ".browser_network",
@@ -311,7 +321,10 @@ _dynamic_imports: typing.Dict[str, str] = {
     "LiveViewUrlData": ".live_view_url_data",
     "LiveViewUrlEvent": ".live_view_url_event",
     "ManagedProxySelection": ".managed_proxy_selection",
+    "MemberUsage": ".member_usage",
+    "MembersUsage": ".members_usage",
     "MemoryConfig": ".memory_config",
+    "MemoryRecord": ".memory_record",
     "MessageEvent": ".message_event",
     "MessageEventContentItem": ".message_event_content_item",
     "Metrics": ".metrics",
@@ -319,11 +332,13 @@ _dynamic_imports: typing.Dict[str, str] = {
     "MetricsUpdateEvent": ".metrics_update_event",
     "ModelCost": ".model_cost",
     "ModelUsage": ".model_usage",
+    "MyUsage": ".my_usage",
     "ObservationEvent": ".observation_event",
     "OnePasswordConfig": ".one_password_config",
     "PageAgent": ".page_agent",
     "PageAgentRevisionRecord": ".page_agent_revision_record",
     "PageEnvironmentRevisionRecord": ".page_environment_revision_record",
+    "PageMemoryRecord": ".page_memory_record",
     "PageScheduleRecord": ".page_schedule_record",
     "PageScheduleRunRecord": ".page_schedule_run_record",
     "PageSessionEvent": ".page_session_event",
@@ -411,6 +426,8 @@ _dynamic_imports: typing.Dict[str, str] = {
     "ToolResultEventKind": ".tool_result_event_kind",
     "TrajectoryEvent": ".trajectory_event",
     "TrajectoryStatus": ".trajectory_status",
+    "UsageDay": ".usage_day",
+    "UsageTotals": ".usage_totals",
     "UserMessageBatch": ".user_message_batch",
     "UserMessageEvent": ".user_message_event",
     "UserMessageEventType": ".user_message_event_type",
@@ -496,7 +513,9 @@ __all__ = [
     "AttachmentDataOrigin",
     "AttachmentEvent",
     "Browser",
+    "BrowserAccessibilityMode",
     "BrowserMode",
+    "BrowserMode_Accessibility",
     "BrowserMode_Text",
     "BrowserMode_Visual",
     "BrowserNetwork",
@@ -546,7 +565,10 @@ __all__ = [
     "LiveViewUrlData",
     "LiveViewUrlEvent",
     "ManagedProxySelection",
+    "MemberUsage",
+    "MembersUsage",
     "MemoryConfig",
+    "MemoryRecord",
     "MessageEvent",
     "MessageEventContentItem",
     "Metrics",
@@ -554,11 +576,13 @@ __all__ = [
     "MetricsUpdateEvent",
     "ModelCost",
     "ModelUsage",
+    "MyUsage",
     "ObservationEvent",
     "OnePasswordConfig",
     "PageAgent",
     "PageAgentRevisionRecord",
     "PageEnvironmentRevisionRecord",
+    "PageMemoryRecord",
     "PageScheduleRecord",
     "PageScheduleRunRecord",
     "PageSessionEvent",
@@ -646,6 +670,8 @@ __all__ = [
     "ToolResultEventKind",
     "TrajectoryEvent",
     "TrajectoryStatus",
+    "UsageDay",
+    "UsageTotals",
     "UserMessageBatch",
     "UserMessageEvent",
     "UserMessageEventType",

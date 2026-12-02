@@ -15,11 +15,13 @@ if typing.TYPE_CHECKING:
     from .agents.client import AgentsClient, AsyncAgentsClient
     from .browser_profiles.client import AsyncBrowserProfilesClient, BrowserProfilesClient
     from .environments.client import AsyncEnvironmentsClient, EnvironmentsClient
+    from .memories.client import AsyncMemoriesClient, MemoriesClient
     from .quota.client import AsyncQuotaClient, QuotaClient
     from .schedules.client import AsyncSchedulesClient, SchedulesClient
     from .session_files.client import AsyncSessionFilesClient, SessionFilesClient
     from .sessions.client import AsyncSessionsClient, SessionsClient
     from .skills.client import AsyncSkillsClient, SkillsClient
+    from .usage.client import AsyncUsageClient, UsageClient
     from .vaults.client import AsyncVaultsClient, VaultsClient
     from .webhooks.client import AsyncWebhooksClient, WebhooksClient
     from .workflows.client import AsyncWorkflowsClient, WorkflowsClient
@@ -107,10 +109,12 @@ class BaseClient:
         )
         self._sessions: typing.Optional[SessionsClient] = None
         self._session_files: typing.Optional[SessionFilesClient] = None
+        self._memories: typing.Optional[MemoriesClient] = None
         self._skills: typing.Optional[SkillsClient] = None
         self._environments: typing.Optional[EnvironmentsClient] = None
         self._agents: typing.Optional[AgentsClient] = None
         self._webhooks: typing.Optional[WebhooksClient] = None
+        self._usage: typing.Optional[UsageClient] = None
         self._schedules: typing.Optional[SchedulesClient] = None
         self._workflows: typing.Optional[WorkflowsClient] = None
         self._browser_profiles: typing.Optional[BrowserProfilesClient] = None
@@ -132,6 +136,14 @@ class BaseClient:
 
             self._session_files = SessionFilesClient(client_wrapper=self._client_wrapper)
         return self._session_files
+
+    @property
+    def memories(self):
+        if self._memories is None:
+            from .memories.client import MemoriesClient  # noqa: E402
+
+            self._memories = MemoriesClient(client_wrapper=self._client_wrapper)
+        return self._memories
 
     @property
     def skills(self):
@@ -164,6 +176,14 @@ class BaseClient:
 
             self._webhooks = WebhooksClient(client_wrapper=self._client_wrapper)
         return self._webhooks
+
+    @property
+    def usage(self):
+        if self._usage is None:
+            from .usage.client import UsageClient  # noqa: E402
+
+            self._usage = UsageClient(client_wrapper=self._client_wrapper)
+        return self._usage
 
     @property
     def schedules(self):
@@ -309,10 +329,12 @@ class AsyncBaseClient:
         )
         self._sessions: typing.Optional[AsyncSessionsClient] = None
         self._session_files: typing.Optional[AsyncSessionFilesClient] = None
+        self._memories: typing.Optional[AsyncMemoriesClient] = None
         self._skills: typing.Optional[AsyncSkillsClient] = None
         self._environments: typing.Optional[AsyncEnvironmentsClient] = None
         self._agents: typing.Optional[AsyncAgentsClient] = None
         self._webhooks: typing.Optional[AsyncWebhooksClient] = None
+        self._usage: typing.Optional[AsyncUsageClient] = None
         self._schedules: typing.Optional[AsyncSchedulesClient] = None
         self._workflows: typing.Optional[AsyncWorkflowsClient] = None
         self._browser_profiles: typing.Optional[AsyncBrowserProfilesClient] = None
@@ -334,6 +356,14 @@ class AsyncBaseClient:
 
             self._session_files = AsyncSessionFilesClient(client_wrapper=self._client_wrapper)
         return self._session_files
+
+    @property
+    def memories(self):
+        if self._memories is None:
+            from .memories.client import AsyncMemoriesClient  # noqa: E402
+
+            self._memories = AsyncMemoriesClient(client_wrapper=self._client_wrapper)
+        return self._memories
 
     @property
     def skills(self):
@@ -366,6 +396,14 @@ class AsyncBaseClient:
 
             self._webhooks = AsyncWebhooksClient(client_wrapper=self._client_wrapper)
         return self._webhooks
+
+    @property
+    def usage(self):
+        if self._usage is None:
+            from .usage.client import AsyncUsageClient  # noqa: E402
+
+            self._usage = AsyncUsageClient(client_wrapper=self._client_wrapper)
+        return self._usage
 
     @property
     def schedules(self):

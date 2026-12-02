@@ -14,7 +14,7 @@ class SessionProbeVerdict(UniversalBaseModel):
 
     outcome: SessionProbeVerdictOutcome = pydantic.Field()
     """
-    `unjudged` when the probe cannot tell: no browser, no recorded end state, an end state it cannot read, or a session the agent did not end itself (cancelled, out of credit, or failed by our infrastructure).
+    `unjudged` when the probe cannot tell: no browser, no recorded end state, an end state it cannot read, or a session the agent did not end itself (cancelled before it answered, out of credit, or failed by our infrastructure).
     """
 
     failed: typing.Optional[typing.List[str]] = pydantic.Field(default=None)
