@@ -347,7 +347,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         host = {**os.environ, **environment}
         # Its real path, read before any command runs: teardown runs it unconfined.
         ends = os.path.realpath(cua) if cua and (not self.only or "cua" in self.only) else None
-        self._helpers = _Helpers(ends, host, _cua(host).state(), _shared_shots())
+        self._helpers = _Helpers(ends, host, _cua(host).state(), _session_shots(host))
         resolver = self._serve_connections(environment)
         policy: CommandPolicy | None = None
         allowed: Path | None = None
@@ -934,17 +934,16 @@ def _desk_aliases() -> list[str]:
 def _screenshot_folders(environment: Mapping[str, str]) -> list[Path]:
     """Where `cua`, `desk`, `web` and `holotab` save the images they attach."""
     cua = _cua(environment)
-    return [cua.state(), cua.shots(), *_shared_shots()]
+    return [cua.state(), cua.shots(), *_session_shots(environment)]
 
 
-def _shared_shots() -> list[Path]:
-    """Where `desk`, `web` and `holotab` save their images, one folder for every session on this machine."""
-    from desktop_cli.common import SHOTS_DIR as desk_shots
-    from hai_drivers.web.holotab.commands import SHOTS_FOLDER as holotab_shots
-    from hai_drivers.web.holotab.wire import holotab_dir
-    from web_cli.common import SHOTS_DIR as web_shots
+def _session_shots(environment: Mapping[str, str]) -> list[Path]:
+    """Where this session's `desk`, `web` and `holotab` save their images."""
+    from desktop_cli.common import shots_dir as desk_shots
+    from hai_drivers.web.holotab.commands import ShotFolder
+    from web_cli.common import shots_dir as web_shots
 
-    return [desk_shots, web_shots, holotab_dir() / holotab_shots]
+    return [desk_shots(environment), web_shots(environment), ShotFolder(environment.get("CUA_SESSION", "default")).path]
 
 
 class _Helpers:
@@ -953,17 +952,17 @@ class _Helpers:
     The `cua`, `desk` and `web` daemons serve every session of this user, so they stay; `desk` and `web` exit when idle.
     """
 
-    def __init__(self, cua: str | None, environment: Mapping[str, str], scratch: Path, shared: Iterable[Path]) -> None:
+    def __init__(self, cua: str | None, environment: Mapping[str, str], scratch: Path, folders: Iterable[Path]) -> None:
         self.cua, self.environment, self.scratch = cua, dict(environment), scratch
-        self.shared = {folder.resolve() for folder in shared}
+        self.folders = {folder.resolve() for folder in folders}
         self.shots: set[Path] = set()
 
     def saw(self, result: Json) -> None:
-        """Note the images ``result`` attaches from the shared folders."""
+        """Note the images ``result`` attaches from this session's folders."""
         for text in _texts(result):
             for printed in _ATTACHED.findall(text):
                 path = Path(printed)
-                if path.is_absolute() and path.parent.resolve() in self.shared:
+                if path.is_absolute() and path.parent.resolve() in self.folders:
                     self.shots.add(path)
 
     def stop(self) -> None:

@@ -363,7 +363,7 @@ dev = [
 requires-dist = [
     { name = "hai-agents", extras = ["cli", "desktop", "shell"], marker = "extra == 'all'" },
     { name = "hai-agents", extras = ["shell"], marker = "extra == 'workstation'" },
-    { name = "hai-drivers", extras = ["cua-cli", "desktop-cli", "web-cli"], marker = "extra == 'shell'", specifier = ">=0.2.5" },
+    { name = "hai-drivers", extras = ["cua-cli", "desktop-cli", "web-cli"], marker = "extra == 'shell'", specifier = ">=0.2.6" },
     { name = "hai-drivers", extras = ["desktop"], marker = "extra == 'desktop'", specifier = ">=0.1.3" },
     { name = "httpx", specifier = ">=0.23.0,<0.29.0" },
     { name = "mcp", marker = "extra == 'cli'", specifier = ">=2.2,<3" },
@@ -393,7 +393,7 @@ dev = [
 
 [[package]]
 name = "hai-drivers"
-version = "0.2.5"
+version = "0.2.6"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "markdownify" },
@@ -401,7 +401,7 @@ dependencies = [
     { name = "pydantic" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e9/46/73db10b98cd168c3989c852a039d744d8e25891da38524deb80f71042cf7/hai_drivers-0.2.5-py3-none-any.whl", hash = "sha256:a555ed8ebf7b10b1d76e22f8ba114c2a84c634a01bbe9855568acdd64cbb5ff4", size = 458820, upload-time = "2026-12-01T11:10:24.157Z" },
+    { url = "https://files.pythonhosted.org/packages/b6/27/5fb728e157f282444931c06764718704247b32a554e340372f9e695d619e/hai_drivers-0.2.6-py3-none-any.whl", hash = "sha256:f416c9566a184b2c242f7aec5126b673195d9888d5be3efd93b1340387b02d1b", size = 461620, upload-time = "2026-12-02T10:17:19.685Z" },
 ]
 
 [package.optional-dependencies]
