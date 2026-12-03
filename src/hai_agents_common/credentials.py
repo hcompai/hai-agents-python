@@ -61,9 +61,11 @@ def make_client(api_key: ApiKey | None = None, base_url: str | None = None) -> C
     return Client(**_client_kwargs(api_key, base_url))
 
 
-def make_async_client(api_key: ApiKey | None = None, base_url: str | None = None) -> AsyncClient:
+def make_async_client(
+    api_key: ApiKey | None = None, base_url: str | None = None, headers: dict[str, str] | None = None
+) -> AsyncClient:
     """Build an asynchronous SDK client from resolved credentials."""
-    return AsyncClient(**_client_kwargs(api_key, base_url))
+    return AsyncClient(**_client_kwargs(api_key, base_url), headers=headers)
 
 
 def absolute_share_url(client: Client | AsyncClient, share_path: str) -> str:

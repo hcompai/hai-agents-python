@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `hai acp` serves H agents to Agent Client Protocol editors such as Zed, JetBrains and Neovim, over stdio. Each editor session is one Agents API session that stays open between prompts. The editor shows each step as it runs, answers calls held for approval in its own permission prompt, and cancels a turn without ending the session. Install with `pip install 'hai-agents[acp]'`.
+
 - `holo compact SESSION_ID` and `/compact` in chat request context compaction without starting another turn. `holo memories` lists, reads, creates, updates and deletes persistent notes, with explicit retention and piped text input.
 
 - `memory` on agents: `{"namespace": "..."}` gives the agent notes that later sessions can read. Agents in the same organization share notes when they use the same namespace.
