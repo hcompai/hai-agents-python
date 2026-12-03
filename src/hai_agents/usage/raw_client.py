@@ -25,16 +25,19 @@ class RawUsageClient:
         *,
         scope: GetUsageRequestScope,
         client: typing.Optional[str] = None,
+        period: typing.Optional[int] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[GetUsageResponse]:
         """
-        Usage of the current billing period: the caller's (``me``) or every member's (``members``, owners only).
+        Usage of a billing period (``period`` 0 is the current one): the caller or, for owners, every member.
 
         Parameters
         ----------
         scope : GetUsageRequestScope
 
         client : typing.Optional[str]
+
+        period : typing.Optional[int]
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -50,6 +53,7 @@ class RawUsageClient:
             params={
                 "scope": scope,
                 "client": client,
+                "period": period,
             },
             request_options=request_options,
         )
@@ -93,16 +97,19 @@ class AsyncRawUsageClient:
         *,
         scope: GetUsageRequestScope,
         client: typing.Optional[str] = None,
+        period: typing.Optional[int] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[GetUsageResponse]:
         """
-        Usage of the current billing period: the caller's (``me``) or every member's (``members``, owners only).
+        Usage of a billing period (``period`` 0 is the current one): the caller or, for owners, every member.
 
         Parameters
         ----------
         scope : GetUsageRequestScope
 
         client : typing.Optional[str]
+
+        period : typing.Optional[int]
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -118,6 +125,7 @@ class AsyncRawUsageClient:
             params={
                 "scope": scope,
                 "client": client,
+                "period": period,
             },
             request_options=request_options,
         )

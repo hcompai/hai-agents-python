@@ -29,16 +29,19 @@ class UsageClient:
         *,
         scope: GetUsageRequestScope,
         client: typing.Optional[str] = None,
+        period: typing.Optional[int] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> GetUsageResponse:
         """
-        Usage of the current billing period: the caller's (``me``) or every member's (``members``, owners only).
+        Usage of a billing period (``period`` 0 is the current one): the caller or, for owners, every member.
 
         Parameters
         ----------
         scope : GetUsageRequestScope
 
         client : typing.Optional[str]
+
+        period : typing.Optional[int]
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -59,7 +62,9 @@ class UsageClient:
             scope="me",
         )
         """
-        _response = self._raw_client.get_usage(scope=scope, client=client, request_options=request_options)
+        _response = self._raw_client.get_usage(
+            scope=scope, client=client, period=period, request_options=request_options
+        )
         return _response.data
 
 
@@ -83,16 +88,19 @@ class AsyncUsageClient:
         *,
         scope: GetUsageRequestScope,
         client: typing.Optional[str] = None,
+        period: typing.Optional[int] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> GetUsageResponse:
         """
-        Usage of the current billing period: the caller's (``me``) or every member's (``members``, owners only).
+        Usage of a billing period (``period`` 0 is the current one): the caller or, for owners, every member.
 
         Parameters
         ----------
         scope : GetUsageRequestScope
 
         client : typing.Optional[str]
+
+        period : typing.Optional[int]
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -121,5 +129,7 @@ class AsyncUsageClient:
 
         asyncio.run(main())
         """
-        _response = await self._raw_client.get_usage(scope=scope, client=client, request_options=request_options)
+        _response = await self._raw_client.get_usage(
+            scope=scope, client=client, period=period, request_options=request_options
+        )
         return _response.data

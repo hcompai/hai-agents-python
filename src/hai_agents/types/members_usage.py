@@ -5,13 +5,14 @@ import typing
 
 import pydantic
 from ..core.pydantic_utilities import IS_PYDANTIC_V2, UniversalBaseModel
+from .client_usage import ClientUsage
 from .member_usage import MemberUsage
 from .usage_totals import UsageTotals
 
 
 class MembersUsage(UniversalBaseModel):
     """
-    The org's usage in the current billing period, split by member.
+    The org's usage in a billing period, split by member.
     """
 
     window_start: dt.datetime
@@ -19,6 +20,7 @@ class MembersUsage(UniversalBaseModel):
     client: typing.Optional[str] = None
     totals: UsageTotals
     members: typing.List[MemberUsage]
+    clients: typing.List[ClientUsage]
 
     if IS_PYDANTIC_V2:
         model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)  # type: ignore # Pydantic v2
