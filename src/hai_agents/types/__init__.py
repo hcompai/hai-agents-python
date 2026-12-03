@@ -54,6 +54,7 @@ if typing.TYPE_CHECKING:
     from .browser_text_mode import BrowserTextMode
     from .browser_visual_mode import BrowserVisualMode
     from .catalog_revision_ref import CatalogRevisionRef
+    from .client_usage import ClientUsage
     from .connected_server import ConnectedServer
     from .cron_timing import CronTiming
     from .cron_timing_type import CronTimingType
@@ -280,6 +281,7 @@ _dynamic_imports: typing.Dict[str, str] = {
     "BrowserTextMode": ".browser_text_mode",
     "BrowserVisualMode": ".browser_visual_mode",
     "CatalogRevisionRef": ".catalog_revision_ref",
+    "ClientUsage": ".client_usage",
     "ConnectedServer": ".connected_server",
     "CronTiming": ".cron_timing",
     "CronTimingType": ".cron_timing_type",
@@ -524,6 +526,7 @@ __all__ = [
     "BrowserTextMode",
     "BrowserVisualMode",
     "CatalogRevisionRef",
+    "ClientUsage",
     "ConnectedServer",
     "CronTiming",
     "CronTimingType",
