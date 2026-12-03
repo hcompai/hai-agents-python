@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
 import pytest
 
 pytest.importorskip("acp")
@@ -127,6 +129,7 @@ def signed_in(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(credentials, "current_api_key", lambda explicit=None: "hk-test")
     monkeypatch.setattr(credentials, "default_agent", lambda: "h/web-surfer-flash")
     monkeypatch.setattr(acp_server, "IDLE_RECHECK_S", 0)
+    monkeypatch.setattr(acp_server, "PAUSE_POLL_S", 0)
 
 
 async def open_session(handle: FakeHandle, conn: FakeConn) -> tuple[acp_server.HaiAcpAgent, FakeClient, str]:
@@ -202,6 +205,24 @@ async def test_follow_up_waits_past_the_previous_idle() -> None:
     assert conn.updates[-1].content.text == "two"
 
 
+async def test_a_timed_out_long_poll_polls_again() -> None:
+    class FlakyHandle(FakeHandle):
+        async def stream(self):
+            if not self.calls:
+                self.calls.append(("timeout", None))
+                raise httpx.ReadTimeout("held too long")
+            async for event in super().stream():
+                yield event
+
+    handle, conn = FlakyHandle([[agent_event("answer_event", answer="ok")]], [status("idle")]), FakeConn()
+    agent, _, session_id = await open_session(handle, conn)
+
+    response = await agent.prompt(session_id=session_id, prompt=prompt("task"))
+
+    assert response.stop_reason == "end_turn"
+    assert conn.updates[-1].content.text == "ok"
+
+
 async def test_failed_session_is_an_error() -> None:
     failed = status("failed", error="no answer", error_code="no_answer")
     handle, conn = FakeHandle([[]], [failed]), FakeConn()
@@ -211,15 +232,23 @@ async def test_failed_session_is_an_error() -> None:
         await agent.prompt(session_id=session_id, prompt=prompt("task"))
 
 
-async def test_cancel_pauses_and_the_turn_ends_cancelled() -> None:
-    handle, conn = FakeHandle([], []), FakeConn()
+async def test_cancel_stops_a_waiting_turn_and_pauses_the_session() -> None:
+    class SilentHandle(FakeHandle):
+        async def stream(self):
+            await asyncio.Event().wait()  # a long poll that never returns an event
+            yield  # pragma: no cover
+
+    handle, conn = SilentHandle([], [status("running"), status("paused")]), FakeConn()
     agent, _, session_id = await open_session(handle, conn)
-    agent._sessions[session_id].handle = handle  # type: ignore[assignment]
+    turn = asyncio.create_task(agent.prompt(session_id=session_id, prompt=prompt("task")))
+    while agent._sessions[session_id].turn is None:
+        await asyncio.sleep(0)
 
     await agent.cancel(session_id=session_id)
 
+    assert (await asyncio.wait_for(turn, timeout=1)).stop_reason == "cancelled"
     assert handle.calls == [("pause", None)]
-    assert agent._sessions[session_id].cancelled
+    assert handle.statuses == []  # the turn ended only once the session read paused
 
 
 async def test_agent_is_fixed_once_the_session_started() -> None:

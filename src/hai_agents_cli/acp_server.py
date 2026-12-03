@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+import httpx
 from acp import (
     PROTOCOL_VERSION,
     InitializeResponse,
@@ -64,6 +66,9 @@ MAX_RESULT_CHARS = 2000
 # Right after a follow-up is sent, the session can still read idle from the previous answer.
 IDLE_RECHECKS = 20
 IDLE_RECHECK_S = 0.5
+# How long a cancel waits for the server to apply the pause.
+PAUSE_WAIT_S = 10
+PAUSE_POLL_S = 0.2
 
 _ALLOW_ONCE, _ALLOW_ALWAYS, _REJECT_ONCE, _REJECT_ALWAYS = "allow_once", "allow_always", "reject_once", "reject_always"
 _PERMISSION_OPTIONS = [
@@ -85,7 +90,7 @@ class _Session:
     agent: str
     ignored_mcp_servers: list[str]
     handle: AsyncSessionHandle[Any] | None = None
-    cancelled: bool = False
+    turn: asyncio.Task[str] | None = None
     decided: set[str] = field(default_factory=set)
     # Standing decisions per tool name, for the life of this process.
     allow: set[str] = field(default_factory=set)
@@ -158,7 +163,6 @@ class HaiAcpAgent:
         if not task:
             raise RequestError.invalid_params({"reason": "the prompt has no text"})
         async with session.lock:
-            session.cancelled = False
             if session.handle is None:
                 session.handle = await self._api().start_session(
                     agent=session.agent, messages=task, idle_timeout_s=KEEP_OPEN_S
@@ -167,15 +171,27 @@ class HaiAcpAgent:
             else:
                 # A message to a paused session (a cancelled turn) also resumes it.
                 await session.handle.send_message(task)
-            return PromptResponse(stop_reason=await self._turn(session_id, session))
+            # A task, so that cancel() stops the turn at once, wherever it waits.
+            turn = session.turn = asyncio.create_task(self._turn(session_id, session))
+            try:
+                await asyncio.wait({turn})
+            finally:
+                turn.cancel()
+                session.turn = None
+            return PromptResponse(stop_reason="cancelled" if turn.cancelled() else turn.result())
 
     async def cancel(self, session_id: str, **kwargs: Any) -> None:
         """Stop the turn, keep the session: pause it, so the next prompt picks it up again."""
         session = self._sessions.get(session_id)
-        if session is None or session.handle is None:
+        if session is None or session.turn is None:
             return
-        session.cancelled = True
-        await session.handle.pause()
+        assert session.handle is not None
+        try:
+            # Only a session that reads paused is resumed by the next prompt's message.
+            await session.handle.pause()
+            await _until_paused(session.handle)
+        finally:
+            session.turn.cancel()
 
     async def close_session(self, session_id: str, **kwargs: Any) -> CloseSessionResponse:
         session = self._sessions.pop(session_id, None)
@@ -223,7 +239,7 @@ class HaiAcpAgent:
     async def _announce(self, session_id: str, session: _Session) -> None:
         """Once per session: where to watch the run, and what it cannot use."""
         assert session.handle is not None
-        if view_url := getattr(await session.handle.get(), "agent_view_url", None):
+        if view_url := (await session.handle.get()).agent_view_url:
             link = ResourceContentBlock(uri=view_url, name="Watch the run", title="Watch the run")
             await self._conn.session_update(session_id=session_id, update=AgentMessageChunk(content=link))
         if session.ignored_mcp_servers:
@@ -242,14 +258,13 @@ class HaiAcpAgent:
         assert handle is not None
         answered, rechecks = False, 0
         while True:
-            async for event in handle.stream():
-                if session.cancelled:
-                    return "cancelled"
-                answered = await self._forward(session_id, event) or answered
-                if _held(event):
-                    break
-            if session.cancelled:
-                return "cancelled"
+            try:
+                async for event in handle.stream():
+                    answered = await self._forward(session_id, event) or answered
+                    if ui.awaits_approval(event):
+                        break
+            except httpx.TimeoutException:
+                continue  # the server held a long poll past the client's timeout: poll again from the cursor
             status = await handle.status()
             held = [request for request in status.pending_approvals or [] if request.tool_req.id not in session.decided]
             if held:
@@ -325,7 +340,7 @@ class HaiAcpAgent:
         elif kind == "tool_result":
             req = data.get("tool_req") or {}
             if req.get("id") and req.get("tool_name") != "answer":
-                error = ui._tool_error(data.get("result"))
+                error = ui.tool_error(data.get("result"))
                 updates.append(
                     ToolCallProgress(
                         tool_call_id=req["id"],
@@ -365,14 +380,14 @@ def _task(prompt: list[Any]) -> str:
     return "\n\n".join(parts)
 
 
-def _held(event: Any) -> bool:
-    """The session waits on a person's approval, which ends no stream by itself."""
-    kind, data, _ = ui.unwrap(event)
-    return (
-        kind == "ActiveStateChangeEvent"
-        and data.get("state") == "awaiting_tool_results"
-        and bool(data.get("pending_approvals"))
-    )
+async def _until_paused(handle: AsyncSessionHandle[Any]) -> None:
+    """Wait for a pause to land, or for the session to end on its own."""
+    deadline = time.monotonic() + PAUSE_WAIT_S
+    while time.monotonic() < deadline:
+        status = (await handle.status()).status
+        if status == "paused" or is_terminal_session_status(status):
+            return
+        await asyncio.sleep(PAUSE_POLL_S)
 
 
 def _stop_reason(status: Any) -> str:

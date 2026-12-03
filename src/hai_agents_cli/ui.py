@@ -510,7 +510,7 @@ class StepFeed:
             if req.get("tool_name") == "sleep" and isinstance(result, dict):
                 self._end_agents(result.get("completed"))
             if self._current is not None and req.get("tool_name") != "answer":
-                self._call_done(req, ts, _tool_error(result))
+                self._call_done(req, ts, tool_error(result))
         elif kind == "message_event":
             self._reported(str(data.get("caller_id") or ""), data.get("content"))
         elif kind == "error_event":
@@ -883,6 +883,16 @@ def unwrap(event: Any) -> tuple[str, dict[str, Any], float | None]:
     return str(event.get("type") or ""), data, ts
 
 
+def awaits_approval(event: Any) -> bool:
+    """The session waits on a person's approval, which ends no stream by itself."""
+    kind, data, _ = unwrap(event)
+    return (
+        kind == "ActiveStateChangeEvent"
+        and data.get("state") == "awaiting_tool_results"
+        and bool(data.get("pending_approvals"))
+    )
+
+
 def _timestamp(value: Any) -> float | None:
     if not isinstance(value, str):
         return None
@@ -903,7 +913,7 @@ def _first_sentence(text: Any) -> str | None:
     return text[:160]
 
 
-def _tool_error(result: Any) -> str | None:
+def tool_error(result: Any) -> str | None:
     if isinstance(result, dict):
         return _first_line(result.get("error"))
     if isinstance(result, str) and result.startswith("error:\n"):
