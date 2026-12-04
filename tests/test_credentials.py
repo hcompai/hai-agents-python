@@ -256,3 +256,19 @@ def test_cli_client_tags_its_requests_as_cli(monkeypatch):
     client = app_module._client(state)
 
     assert client._client_wrapper.get_headers()["X-HCompany-Client-Type"] == "cli"
+
+
+def test_client_headers_carry_only_the_client_type_without_a_caller_name():
+    assert credentials.client_headers("mcp") == {"X-HCompany-Client-Type": "mcp"}
+
+
+def test_client_headers_add_the_caller_name_when_known():
+    assert credentials.client_headers("acp", "zed") == {
+        "X-HCompany-Client-Type": "acp",
+        credentials.CALLER_NAME_HEADER: "zed",
+    }
+    assert credentials.CALLER_NAME_HEADER == "X-HCompany-Caller-Name"
+
+
+def test_client_headers_omit_an_empty_caller_name():
+    assert credentials.client_headers("acp", "") == {"X-HCompany-Client-Type": "acp"}

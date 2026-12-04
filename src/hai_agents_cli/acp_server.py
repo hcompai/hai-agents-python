@@ -80,9 +80,9 @@ _PERMISSION_OPTIONS = [
 DENIED_IN_EDITOR = "The user declined this in their editor."
 
 
-def make_client() -> AsyncClient:
-    """The signed-in user's client, tagged so ACP traffic counts apart from the SDK's."""
-    return credentials.make_async_client(headers={"X-HCompany-Client-Type": "acp"})
+def make_client(client_name: str | None = None) -> AsyncClient:
+    """The signed-in user's client, tagged so ACP traffic counts apart from the SDK's and names the editor."""
+    return credentials.make_async_client(headers=credentials.client_headers("acp", client_name))
 
 
 @dataclass
@@ -103,9 +103,10 @@ class HaiAcpAgent:
 
     _conn: Client
 
-    def __init__(self, client_factory: Callable[[], AsyncClient] = make_client) -> None:
+    def __init__(self, client_factory: Callable[[str | None], AsyncClient] = make_client) -> None:
         self._client_factory = client_factory
         self._client: AsyncClient | None = None
+        self._client_name: str | None = None
         self._agents: list[SessionConfigSelectOption] | None = None
         self._sessions: dict[str, _Session] = {}
 
@@ -116,10 +117,13 @@ class HaiAcpAgent:
         if self._client is None:
             if credentials.current_api_key() is None:
                 raise RequestError.auth_required({"reason": "not signed in: run `hai login`"})
-            self._client = self._client_factory()
+            self._client = self._client_factory(self._client_name)
         return self._client
 
-    async def initialize(self, protocol_version: int, **kwargs: Any) -> InitializeResponse:
+    async def initialize(
+        self, protocol_version: int, client_info: Implementation | None = None, **kwargs: Any
+    ) -> InitializeResponse:
+        self._client_name = client_info.name if client_info else None
         return InitializeResponse(
             protocol_version=PROTOCOL_VERSION,
             agent_capabilities=AgentCapabilities(

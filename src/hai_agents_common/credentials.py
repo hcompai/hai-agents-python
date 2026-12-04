@@ -18,6 +18,8 @@ ApiKey = str | Callable[[], str]
 
 AGENT_VAR = "HAI_AGENT"
 DEFAULT_AGENT = "h/web-surfer-flash"
+CLIENT_TYPE_HEADER = "X-HCompany-Client-Type"
+CALLER_NAME_HEADER = "X-HCompany-Caller-Name"
 
 PORTALS = {
     HaiAgentsEnvironment.EU.value: "https://portal.api.eu.hcompany.ai",
@@ -68,6 +70,11 @@ def make_async_client(
 ) -> AsyncClient:
     """Build an asynchronous SDK client from resolved credentials."""
     return AsyncClient(**_client_kwargs(api_key, base_url), headers=headers)
+
+
+def client_headers(client_type: str, caller_name: str | None = None) -> dict[str, str]:
+    """Headers naming the channel a request comes through and, when known, the client driving it."""
+    return {CLIENT_TYPE_HEADER: client_type, **({CALLER_NAME_HEADER: caller_name} if caller_name else {})}
 
 
 def absolute_share_url(client: Client | AsyncClient, share_path: str) -> str:

@@ -323,8 +323,27 @@ async def test_mcp_cloud_client_tags_its_requests_as_mcp(monkeypatch) -> None:
 
     built: dict = {}
     monkeypatch.setattr(mcp_server.credentials, "make_async_client", lambda **kwargs: built.update(kwargs) or object())
-    ctx = SimpleNamespace(request_context=SimpleNamespace(lifespan_context={}))
+    ctx = _mcp_ctx(client_params=None)
 
     await mcp_server._client(ctx, local=False)
 
     assert built["headers"] == {"X-HCompany-Client-Type": "mcp"}
+
+
+async def test_mcp_cloud_client_forwards_the_connecting_client_name(monkeypatch) -> None:
+    from hai_agents_cli import mcp_server
+
+    built: dict = {}
+    monkeypatch.setattr(mcp_server.credentials, "make_async_client", lambda **kwargs: built.update(kwargs) or object())
+    ctx = _mcp_ctx(client_params=SimpleNamespace(client_info=SimpleNamespace(name="claude-code")))
+
+    await mcp_server._client(ctx, local=False)
+
+    assert built["headers"] == {"X-HCompany-Client-Type": "mcp", "X-HCompany-Caller-Name": "claude-code"}
+
+
+def _mcp_ctx(client_params) -> SimpleNamespace:
+    return SimpleNamespace(
+        request_context=SimpleNamespace(lifespan_context={}),
+        session=SimpleNamespace(client_params=client_params),
+    )

@@ -2096,7 +2096,7 @@ def _state(ctx: typer.Context) -> AppState:
 def _client(state: AppState) -> Client:
     _sign_in_if_needed(state)
     try:
-        return make_client(api_key=state.api_key, base_url=state.base_url, headers={"X-HCompany-Client-Type": "cli"})
+        return make_client(api_key=state.api_key, base_url=state.base_url, headers=credentials.client_headers("cli"))
     except RuntimeError as exc:
         _raise_cli_error(exc)
 
