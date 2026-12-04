@@ -133,7 +133,7 @@ class RawMemoriesClient:
         value : str
 
         delete_after_min : typing.Optional[int]
-            Minutes after the last write before this memory is deleted. Null keeps it until an explicit delete. Omit the field to use the caller's data_retention_days; when none is set, the memory is kept.
+            Minutes after the last write before this memory is deleted. Null or omitted keeps it until an explicit delete.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -259,7 +259,7 @@ class RawMemoriesClient:
         value : str
 
         delete_after_min : typing.Optional[int]
-            Minutes after this update before the memory is deleted. Omit to use the caller's data_retention_days; when none is set, the memory is kept. Null keeps the memory until an explicit delete.
+            Minutes after this update before the memory is deleted. Null or omitted keeps the memory until an explicit delete.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -468,7 +468,7 @@ class AsyncRawMemoriesClient:
         value : str
 
         delete_after_min : typing.Optional[int]
-            Minutes after the last write before this memory is deleted. Null keeps it until an explicit delete. Omit the field to use the caller's data_retention_days; when none is set, the memory is kept.
+            Minutes after the last write before this memory is deleted. Null or omitted keeps it until an explicit delete.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -594,7 +594,7 @@ class AsyncRawMemoriesClient:
         value : str
 
         delete_after_min : typing.Optional[int]
-            Minutes after this update before the memory is deleted. Omit to use the caller's data_retention_days; when none is set, the memory is kept. Null keeps the memory until an explicit delete.
+            Minutes after this update before the memory is deleted. Null or omitted keeps the memory until an explicit delete.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
