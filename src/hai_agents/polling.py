@@ -523,12 +523,41 @@ async def _async_post_settlement(client: AsyncClient, id: str, route: str, body:
     _raise_unless_posted(response)
 
 
+class _UnpostedResults:
+    """Results run but not yet posted, per step and call: a retry after a failed post re-sends them instead of running
+    the tool again. A handle shares one across every dispatch it builds, a wait's own ``tools`` included."""
+
+    def __init__(self) -> None:
+        self._results: typing.Dict[typing.Tuple[typing.Optional[int], str], typing.Dict[str, typing.Any]] = {}
+        self._lock = threading.Lock()
+
+    def get(
+        self, stretch: typing.Optional[int], call: typing.Dict[str, typing.Any]
+    ) -> typing.Optional[typing.Dict[str, typing.Any]]:
+        with self._lock:
+            return self._results.get((stretch, _call_key(call)))
+
+    def keep(
+        self, stretch: typing.Optional[int], call: typing.Dict[str, typing.Any], result: typing.Dict[str, typing.Any]
+    ) -> None:
+        with self._lock:
+            self._results[(stretch, _call_key(call))] = result
+
+    def posted(self, stretch: typing.Optional[int], calls: typing.Sequence[typing.Dict[str, typing.Any]]) -> None:
+        with self._lock:
+            for c in calls:
+                self._results.pop((stretch, _call_key(c)), None)
+
+
 class _ToolDispatch(typing.List[Tool]):
     """Custom tools plus the calls already claimed; a handle shares one across its waits and streams."""
 
-    def __init__(self, tools: typing.Sequence[ToolInput]) -> None:
+    def __init__(
+        self, tools: typing.Sequence[ToolInput], unposted: typing.Optional[_UnpostedResults] = None
+    ) -> None:
         super().__init__(as_tools(tools))
         self.tools_by_name = {t.name: t for t in self}
+        self.unposted = unposted if unposted is not None else _UnpostedResults()
         self._claimed: typing.Set[typing.Tuple[typing.Optional[int], str]] = set()
         self._lock = threading.Lock()
 
@@ -572,7 +601,15 @@ def _answer_tool_calls(
     calls = dispatch.claim(advertised)
     if calls:
         try:
-            _post_tool_results(client, id, [_execute_tool_call(dispatch.tools_by_name, c) for c in calls])
+            results = []
+            for c in calls:
+                result = dispatch.unposted.get(advertised.stretch, c)
+                if result is None:
+                    result = _execute_tool_call(dispatch.tools_by_name, c)
+                    dispatch.unposted.keep(advertised.stretch, c, result)
+                results.append(result)
+            _post_tool_results(client, id, results)
+            dispatch.unposted.posted(advertised.stretch, calls)
         except BaseException:
             dispatch.release(advertised.stretch, calls)
             raise
@@ -594,8 +631,15 @@ async def _async_answer_tool_calls(
     calls = dispatch.claim(advertised)
     if calls:
         try:
-            results = [await _async_execute_tool_call(dispatch.tools_by_name, c) for c in calls]
+            results = []
+            for c in calls:
+                result = dispatch.unposted.get(advertised.stretch, c)
+                if result is None:
+                    result = await _async_execute_tool_call(dispatch.tools_by_name, c)
+                    dispatch.unposted.keep(advertised.stretch, c, result)
+                results.append(result)
             await _async_post_tool_results(client, id, results)
+            dispatch.unposted.posted(advertised.stretch, calls)
         except BaseException:
             dispatch.release(advertised.stretch, calls)
             raise
@@ -1192,7 +1236,8 @@ class SessionHandle(typing.Generic[AnswerT]):
     ) -> None:
         self._client = client
         self._answer_schema = answer_schema
-        self._tools = _ToolDispatch(tools) if tools else None
+        self._unposted = _UnpostedResults()
+        self._tools = _ToolDispatch(tools, self._unposted) if tools else None
         self._decisions = _Decisions()
         self._next_from_index = 0
         self.id = id
@@ -1245,7 +1290,7 @@ class SessionHandle(typing.Generic[AnswerT]):
         """Block until settled (terminal or idle), reading past the cursor; holds this handle decided do not end it."""
         kwargs.setdefault("from_index", self._next_from_index)
         kwargs.setdefault("answer_schema", self._answer_schema)
-        kwargs.setdefault("tools", self._tools)
+        kwargs["tools"] = self._dispatch_for(kwargs.get("tools"))
         result = _wait(self._client, self.id, self._decisions, **kwargs)
         self._next_from_index = max(self._next_from_index, result.next_from_index)
         return result
@@ -1269,10 +1314,16 @@ class SessionHandle(typing.Generic[AnswerT]):
             limit=limit,
             until=until,
             timeout_seconds=timeout_seconds,
-            tools=self._tools if tools is None else tools,
+            tools=self._dispatch_for(tools),
         ):
             self._next_from_index = max(self._next_from_index, index + 1)
             yield event
+
+    def _dispatch_for(self, tools: typing.Optional[typing.Sequence[ToolInput]]) -> typing.Optional[_ToolDispatch]:
+        """The handle's dispatch, or one for a wait's own ``tools`` that keeps the handle's unposted results."""
+        if tools is None:
+            return self._tools
+        return _ToolDispatch(tools, self._unposted) if tools else None
 
 
 class AsyncSessionHandle(typing.Generic[AnswerT]):
@@ -1287,7 +1338,8 @@ class AsyncSessionHandle(typing.Generic[AnswerT]):
     ) -> None:
         self._client = client
         self._answer_schema = answer_schema
-        self._tools = _ToolDispatch(tools) if tools else None
+        self._unposted = _UnpostedResults()
+        self._tools = _ToolDispatch(tools, self._unposted) if tools else None
         self._decisions = _Decisions()
         self._next_from_index = 0
         self.id = id
@@ -1340,7 +1392,7 @@ class AsyncSessionHandle(typing.Generic[AnswerT]):
         """Block until settled (terminal or idle), reading past the cursor; holds this handle decided do not end it."""
         kwargs.setdefault("from_index", self._next_from_index)
         kwargs.setdefault("answer_schema", self._answer_schema)
-        kwargs.setdefault("tools", self._tools)
+        kwargs["tools"] = self._dispatch_for(kwargs.get("tools"))
         result = await _async_wait(self._client, self.id, self._decisions, **kwargs)
         self._next_from_index = max(self._next_from_index, result.next_from_index)
         return result
@@ -1364,7 +1416,13 @@ class AsyncSessionHandle(typing.Generic[AnswerT]):
             limit=limit,
             until=until,
             timeout_seconds=timeout_seconds,
-            tools=self._tools if tools is None else tools,
+            tools=self._dispatch_for(tools),
         ):
             self._next_from_index = max(self._next_from_index, index + 1)
             yield event
+
+    def _dispatch_for(self, tools: typing.Optional[typing.Sequence[ToolInput]]) -> typing.Optional[_ToolDispatch]:
+        """The handle's dispatch, or one for a wait's own ``tools`` that keeps the handle's unposted results."""
+        if tools is None:
+            return self._tools
+        return _ToolDispatch(tools, self._unposted) if tools else None
