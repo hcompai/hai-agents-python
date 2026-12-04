@@ -1943,7 +1943,7 @@ def set_memory(
     key: str = typer.Argument(...),
     value: str = typer.Argument(..., help="Note text, or - to read stdin."),
     expires_in: int | None = typer.Option(None, "--expires-in", min=1, help="Expire after this many minutes."),
-    forever: bool = typer.Option(False, "--forever", help="Keep until deleted; otherwise use account retention."),
+    forever: bool = typer.Option(False, "--forever", help="Keep until deleted (the default)."),
 ) -> None:
     """Create or replace a note by namespace and key. Each write resets retention."""
     retention, value = _memory_retention(expires_in, forever), _memory_value(value)
@@ -1961,7 +1961,7 @@ def update_memory(
     memory_id: str = typer.Argument(...),
     value: str = typer.Argument(..., help="Replacement text, or - to read stdin."),
     expires_in: int | None = typer.Option(None, "--expires-in", min=1, help="Expire after this many minutes."),
-    forever: bool = typer.Option(False, "--forever", help="Keep until deleted; otherwise use account retention."),
+    forever: bool = typer.Option(False, "--forever", help="Keep until deleted (the default)."),
 ) -> None:
     """Replace a note's value by ID. Each write resets retention."""
     retention, value = _memory_retention(expires_in, forever), _memory_value(value)

@@ -146,7 +146,7 @@ holo memories get <memory-id>
 holo memories delete <memory-id> --yes
 ```
 
-`set` replaces a note by namespace and key; `update` uses its ID. Pass `--forever`, `--expires-in MINUTES`, or neither to use your current privacy setting. Each write resets retention. Use `-` as the value to read from stdin, and `holo --json memories list` for the full paginated response.
+`set` replaces a note by namespace and key; `update` uses its ID. Notes are kept until deleted; pass `--expires-in MINUTES` to expire one (`--forever` is the default). Each write resets retention. Use `-` as the value to read from stdin, and `holo --json memories list` for the full paginated response.
 
 ### Scripts and CI
 
