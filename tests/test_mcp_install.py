@@ -193,6 +193,9 @@ async def test_a_desktop_run_streams_progress_under_the_kill_switch_and_always_e
             Handle.cancelled = True
 
     class Client:
+        def __init__(self, **_):
+            pass
+
         sessions = SimpleNamespace(bridged_kinds=lambda session_id: ["desktop"] if session_id == "sess_1" else [])
 
         async def start_session(self, **params):
@@ -247,6 +250,9 @@ async def test_a_held_call_ends_the_run_and_tells_the_host_what_waits(monkeypatc
             Handle.cancelled = True
 
     class Client:
+        def __init__(self, **_):
+            pass
+
         sessions = SimpleNamespace(bridged_kinds=lambda session_id: [])
 
         async def start_session(self, **params):
@@ -310,3 +316,34 @@ def test_wire_skill_absent_when_client_dir_missing(monkeypatch, tmp_path) -> Non
     monkeypatch.setenv("HOME", str(tmp_path))
     c = Client(name="X", skills_dir=".cursor/skills")
     assert wire_skill(c, "hai-agents", mcp_hosts.bundled_skill())[0] is Status.ABSENT
+
+
+async def test_mcp_cloud_client_tags_its_requests_as_mcp(monkeypatch) -> None:
+    from hai_agents_cli import mcp_server
+
+    built: dict = {}
+    monkeypatch.setattr(mcp_server.credentials, "make_async_client", lambda **kwargs: built.update(kwargs) or object())
+    ctx = _mcp_ctx(client_params=None)
+
+    await mcp_server._client(ctx, local=False)
+
+    assert built["headers"] == {"X-HCompany-Client-Type": "mcp"}
+
+
+async def test_mcp_cloud_client_forwards_the_connecting_client_name(monkeypatch) -> None:
+    from hai_agents_cli import mcp_server
+
+    built: dict = {}
+    monkeypatch.setattr(mcp_server.credentials, "make_async_client", lambda **kwargs: built.update(kwargs) or object())
+    ctx = _mcp_ctx(client_params=SimpleNamespace(client_info=SimpleNamespace(name="claude-code")))
+
+    await mcp_server._client(ctx, local=False)
+
+    assert built["headers"] == {"X-HCompany-Client-Type": "mcp", "X-HCompany-Caller-Name": "claude-code"}
+
+
+def _mcp_ctx(client_params) -> SimpleNamespace:
+    return SimpleNamespace(
+        request_context=SimpleNamespace(lifespan_context={}),
+        session=SimpleNamespace(client_params=client_params),
+    )

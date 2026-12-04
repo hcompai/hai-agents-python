@@ -241,3 +241,39 @@ def test_login_key_force_replaces_a_stored_key(monkeypatch):
 
     assert result.exit_code == 0, _error_text(result)
     assert "hk-new" in credentials.GLOBAL_ENV_PATH.read_text()
+
+
+def test_client_headers_carry_only_the_client_type_without_a_caller_name():
+    assert credentials.client_headers("mcp") == {"X-HCompany-Client-Type": "mcp"}
+
+
+def test_client_headers_add_the_caller_name_when_known():
+    assert credentials.client_headers("acp", "zed") == {
+        "X-HCompany-Client-Type": "acp",
+        credentials.CALLER_NAME_HEADER: "zed",
+    }
+    assert credentials.CALLER_NAME_HEADER == "X-HCompany-Caller-Name"
+
+
+def test_client_headers_omit_an_empty_caller_name():
+    assert credentials.client_headers("acp", "") == {"X-HCompany-Client-Type": "acp"}
+
+
+@pytest.mark.parametrize(
+    ("caller_name", "expected"),
+    [
+        ("Claude-Code", "claude-code"),
+        ("Zed Éditeur", "zedditeur"),
+        ("zed\nx", "zedx"),
+        ("a" * 100, "a" * 64),
+    ],
+)
+def test_client_headers_sanitize_the_caller_name(caller_name, expected):
+    headers = credentials.client_headers("acp", caller_name)
+
+    assert headers[credentials.CALLER_NAME_HEADER] == expected
+
+
+@pytest.mark.parametrize("caller_name", ["éé", "   ", "", None])
+def test_client_headers_omit_a_caller_name_with_nothing_left_after_sanitizing(caller_name):
+    assert credentials.client_headers("acp", caller_name) == {"X-HCompany-Client-Type": "acp"}

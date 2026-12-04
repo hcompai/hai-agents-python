@@ -89,8 +89,13 @@ async def _client(ctx: Context, local: bool = False) -> AsyncClient:
         if local and (base_url := credentials.resolve_base_url()):
             # The spawned runtime reads its endpoint from the environment.
             os.environ[credentials.BASE_URL_VAR] = base_url
-        clients[local] = await AsyncClient.local() if local else credentials.make_async_client()
+        clients[local] = await AsyncClient.local() if local else credentials.make_async_client(headers=_headers(ctx))
     return clients[local]
+
+
+def _headers(ctx: Context) -> dict[str, str]:
+    params = ctx.session.client_params
+    return credentials.client_headers("mcp", params.client_info.name if params else None)
 
 
 async def _start(client: AsyncClient, params: dict[str, Any]) -> Any:
