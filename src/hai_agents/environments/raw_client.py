@@ -591,6 +591,7 @@ class RawEnvironmentsClient:
         screenshot_max_width: typing.Optional[int] = OMIT,
         image: typing.Optional[str] = OMIT,
         storage: typing.Optional[WorkstationStorage] = OMIT,
+        environment_id: typing.Optional[str] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[Environment]:
         """
@@ -620,7 +621,6 @@ class RawEnvironmentsClient:
         lazy : typing.Optional[bool]
 
         settle_s : typing.Optional[float]
-            Seconds to wait after each page action.
 
         vault_id : typing.Optional[str]
             Id of a vault config to bind to this browser, letting the agent sign in to sites with secrets resolved from the vault. The vault must belong to the caller's organization. Omit to run without secret access.
@@ -645,6 +645,9 @@ class RawEnvironmentsClient:
 
         storage : typing.Optional[WorkstationStorage]
             Which disk a cloud workstation runs on. Omit to let the stage decide: the caller's default volume where the workstation is persistent by default, a fresh machine elsewhere. Ignored when session_id attaches to an existing session.
+
+        environment_id : typing.Optional[str]
+            Id Agent Environments gave the machine when its sidecar registered. A session is opened on it for the run and closed when the run ends. The environment must belong to the caller's organization.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -681,6 +684,7 @@ class RawEnvironmentsClient:
                 "storage": convert_and_respect_annotation_metadata(
                     object_=storage, annotation=typing.Optional[WorkstationStorage], direction="write"
                 ),
+                "environment_id": environment_id,
             },
             headers={
                 "content-type": "application/json",
@@ -1291,6 +1295,7 @@ class AsyncRawEnvironmentsClient:
         screenshot_max_width: typing.Optional[int] = OMIT,
         image: typing.Optional[str] = OMIT,
         storage: typing.Optional[WorkstationStorage] = OMIT,
+        environment_id: typing.Optional[str] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[Environment]:
         """
@@ -1320,7 +1325,6 @@ class AsyncRawEnvironmentsClient:
         lazy : typing.Optional[bool]
 
         settle_s : typing.Optional[float]
-            Seconds to wait after each page action.
 
         vault_id : typing.Optional[str]
             Id of a vault config to bind to this browser, letting the agent sign in to sites with secrets resolved from the vault. The vault must belong to the caller's organization. Omit to run without secret access.
@@ -1345,6 +1349,9 @@ class AsyncRawEnvironmentsClient:
 
         storage : typing.Optional[WorkstationStorage]
             Which disk a cloud workstation runs on. Omit to let the stage decide: the caller's default volume where the workstation is persistent by default, a fresh machine elsewhere. Ignored when session_id attaches to an existing session.
+
+        environment_id : typing.Optional[str]
+            Id Agent Environments gave the machine when its sidecar registered. A session is opened on it for the run and closed when the run ends. The environment must belong to the caller's organization.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -1381,6 +1388,7 @@ class AsyncRawEnvironmentsClient:
                 "storage": convert_and_respect_annotation_metadata(
                     object_=storage, annotation=typing.Optional[WorkstationStorage], direction="write"
                 ),
+                "environment_id": environment_id,
             },
             headers={
                 "content-type": "application/json",

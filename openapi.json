@@ -2981,6 +2981,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/Workstation"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DesktopSidecar"
                   }
                 ],
                 "discriminator": {
@@ -2989,7 +2992,8 @@
                     "web": "#/components/schemas/Browser",
                     "desktop": "#/components/schemas/Desktop",
                     "android": "#/components/schemas/Android",
-                    "workstation": "#/components/schemas/Workstation"
+                    "workstation": "#/components/schemas/Workstation",
+                    "desktop_sidecar": "#/components/schemas/DesktopSidecar"
                   }
                 },
                 "title": "Create"
@@ -3536,6 +3540,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/Workstation"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DesktopSidecar"
                   }
                 ],
                 "discriminator": {
@@ -3544,7 +3551,8 @@
                     "web": "#/components/schemas/Browser",
                     "desktop": "#/components/schemas/Desktop",
                     "android": "#/components/schemas/Android",
-                    "workstation": "#/components/schemas/Workstation"
+                    "workstation": "#/components/schemas/Workstation",
+                    "desktop_sidecar": "#/components/schemas/DesktopSidecar"
                   }
                 },
                 "title": "Update"
@@ -9028,6 +9036,63 @@
         "title": "DesktopShellMode",
         "description": "Drive the machine from a shell: commands, files, and the screen and browser through CLIs."
       },
+      "DesktopSidecar": {
+        "properties": {
+          "environment_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Environment Id",
+            "description": "Id Agent Environments gave the machine when its sidecar registered. A session is opened on it for the run and closed when the run ends. The environment must belong to the caller's organization."
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Id",
+            "description": "Catalog identifier for this environment."
+          },
+          "kind": {
+            "type": "string",
+            "const": "desktop_sidecar",
+            "title": "Kind",
+            "default": "desktop_sidecar"
+          },
+          "settle_s": {
+            "type": "number",
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Settle S",
+            "description": "Seconds to wait after each mouse or keyboard action.",
+            "default": 0.5
+          },
+          "lazy": {
+            "type": "boolean",
+            "title": "Lazy",
+            "description": "Reach the machine on the agent's first use instead of at startup. Skips the initial observation.",
+            "default": false
+          },
+          "screenshot_max_width": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1920.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screenshot Max Width",
+            "description": "Maximum screenshot width in pixels. Null uses 1920; images are never upscaled."
+          }
+        },
+        "type": "object",
+        "required": [
+          "environment_id",
+          "id"
+        ],
+        "title": "DesktopSidecar",
+        "description": "The screen of a machine of your own, driven with mouse and keyboard through its sidecar."
+      },
       "DesktopVisualMode": {
         "properties": {
           "type": {
@@ -9076,6 +9141,9 @@
           },
           {
             "$ref": "#/components/schemas/Workstation"
+          },
+          {
+            "$ref": "#/components/schemas/DesktopSidecar"
           }
         ],
         "discriminator": {
@@ -9083,6 +9151,7 @@
           "mapping": {
             "android": "#/components/schemas/Android",
             "desktop": "#/components/schemas/Desktop",
+            "desktop_sidecar": "#/components/schemas/DesktopSidecar",
             "web": "#/components/schemas/Browser",
             "workstation": "#/components/schemas/Workstation"
           }
@@ -9094,7 +9163,8 @@
           "web",
           "desktop",
           "android",
-          "workstation"
+          "workstation",
+          "desktop_sidecar"
         ],
         "title": "EnvironmentKind",
         "description": "Environment family."
@@ -10721,8 +10791,7 @@
             "type": "number",
             "maximum": 10.0,
             "minimum": 0.0,
-            "title": "Settle S",
-            "description": "Seconds to wait after each page action."
+            "title": "Settle S"
           },
           "vault_id": {
             "anyOf": [
@@ -10807,6 +10876,12 @@
               }
             ],
             "description": "Which disk a cloud workstation runs on. Omit to let the stage decide: the caller's default volume where the workstation is persistent by default, a fresh machine elsewhere. Ignored when session_id attaches to an existing session."
+          },
+          "environment_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Environment Id",
+            "description": "Id Agent Environments gave the machine when its sidecar registered. A session is opened on it for the run and closed when the run ends. The environment must belong to the caller's organization."
           }
         },
         "type": "object",

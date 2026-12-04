@@ -10,6 +10,7 @@ if typing.TYPE_CHECKING:
         CreateEnvironmentRequestBody,
         CreateEnvironmentRequestBody_Android,
         CreateEnvironmentRequestBody_Desktop,
+        CreateEnvironmentRequestBody_DesktopSidecar,
         CreateEnvironmentRequestBody_Web,
         CreateEnvironmentRequestBody_Workstation,
     )
@@ -26,6 +27,7 @@ if typing.TYPE_CHECKING:
         UpdateEnvironmentRequestBody,
         UpdateEnvironmentRequestBody_Android,
         UpdateEnvironmentRequestBody_Desktop,
+        UpdateEnvironmentRequestBody_DesktopSidecar,
         UpdateEnvironmentRequestBody_Web,
         UpdateEnvironmentRequestBody_Workstation,
     )
@@ -33,6 +35,7 @@ _dynamic_imports: typing.Dict[str, str] = {
     "CreateEnvironmentRequestBody": ".create_environment_request_body",
     "CreateEnvironmentRequestBody_Android": ".create_environment_request_body",
     "CreateEnvironmentRequestBody_Desktop": ".create_environment_request_body",
+    "CreateEnvironmentRequestBody_DesktopSidecar": ".create_environment_request_body",
     "CreateEnvironmentRequestBody_Web": ".create_environment_request_body",
     "CreateEnvironmentRequestBody_Workstation": ".create_environment_request_body",
     "ListEnvironmentRevisionsRequestSortItem": ".list_environment_revisions_request_sort_item",
@@ -45,6 +48,7 @@ _dynamic_imports: typing.Dict[str, str] = {
     "UpdateEnvironmentRequestBody": ".update_environment_request_body",
     "UpdateEnvironmentRequestBody_Android": ".update_environment_request_body",
     "UpdateEnvironmentRequestBody_Desktop": ".update_environment_request_body",
+    "UpdateEnvironmentRequestBody_DesktopSidecar": ".update_environment_request_body",
     "UpdateEnvironmentRequestBody_Web": ".update_environment_request_body",
     "UpdateEnvironmentRequestBody_Workstation": ".update_environment_request_body",
 }
@@ -75,6 +79,7 @@ __all__ = [
     "CreateEnvironmentRequestBody",
     "CreateEnvironmentRequestBody_Android",
     "CreateEnvironmentRequestBody_Desktop",
+    "CreateEnvironmentRequestBody_DesktopSidecar",
     "CreateEnvironmentRequestBody_Web",
     "CreateEnvironmentRequestBody_Workstation",
     "ListEnvironmentRevisionsRequestSortItem",
@@ -87,6 +92,7 @@ __all__ = [
     "UpdateEnvironmentRequestBody",
     "UpdateEnvironmentRequestBody_Android",
     "UpdateEnvironmentRequestBody_Desktop",
+    "UpdateEnvironmentRequestBody_DesktopSidecar",
     "UpdateEnvironmentRequestBody_Web",
     "UpdateEnvironmentRequestBody_Workstation",
 ]

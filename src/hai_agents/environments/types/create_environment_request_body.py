@@ -91,12 +91,31 @@ class CreateEnvironmentRequestBody_Workstation(UniversalBaseModel):
             extra = pydantic.Extra.allow
 
 
+class CreateEnvironmentRequestBody_DesktopSidecar(UniversalBaseModel):
+    kind: typing.Literal["desktop_sidecar"] = "desktop_sidecar"
+    environment_id: str
+    id: str
+    settle_s: typing.Optional[float] = None
+    lazy: typing.Optional[bool] = None
+    screenshot_max_width: typing.Optional[int] = None
+
+    if IS_PYDANTIC_V2:
+        model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)  # type: ignore # Pydantic v2
+    else:
+
+        class Config:
+            frozen = True
+            smart_union = True
+            extra = pydantic.Extra.allow
+
+
 CreateEnvironmentRequestBody = typing_extensions.Annotated[
     typing.Union[
         CreateEnvironmentRequestBody_Web,
         CreateEnvironmentRequestBody_Desktop,
         CreateEnvironmentRequestBody_Android,
         CreateEnvironmentRequestBody_Workstation,
+        CreateEnvironmentRequestBody_DesktopSidecar,
     ],
     pydantic.Field(discriminator="kind"),
 ]

@@ -64,12 +64,14 @@ if typing.TYPE_CHECKING:
     from .desktop_shell_mode import DesktopShellMode
     from .desktop_shell_mode_command_approval import DesktopShellModeCommandApproval
     from .desktop_shell_mode_sandbox import DesktopShellModeSandbox
+    from .desktop_sidecar import DesktopSidecar
     from .desktop_visual_mode import DesktopVisualMode
     from .detail_error_response import DetailErrorResponse
     from .environment import (
         Environment,
         Environment_Android,
         Environment_Desktop,
+        Environment_DesktopSidecar,
         Environment_Web,
         Environment_Workstation,
     )
@@ -293,6 +295,7 @@ _dynamic_imports: typing.Dict[str, str] = {
     "DesktopShellMode": ".desktop_shell_mode",
     "DesktopShellModeCommandApproval": ".desktop_shell_mode_command_approval",
     "DesktopShellModeSandbox": ".desktop_shell_mode_sandbox",
+    "DesktopSidecar": ".desktop_sidecar",
     "DesktopVisualMode": ".desktop_visual_mode",
     "DetailErrorResponse": ".detail_error_response",
     "Environment": ".environment",
@@ -301,6 +304,7 @@ _dynamic_imports: typing.Dict[str, str] = {
     "EnvironmentRevisionRecord": ".environment_revision_record",
     "Environment_Android": ".environment",
     "Environment_Desktop": ".environment",
+    "Environment_DesktopSidecar": ".environment",
     "Environment_Web": ".environment",
     "Environment_Workstation": ".environment",
     "ErrorEvent": ".error_event",
@@ -538,6 +542,7 @@ __all__ = [
     "DesktopShellMode",
     "DesktopShellModeCommandApproval",
     "DesktopShellModeSandbox",
+    "DesktopSidecar",
     "DesktopVisualMode",
     "DetailErrorResponse",
     "Environment",
@@ -546,6 +551,7 @@ __all__ = [
     "EnvironmentRevisionRecord",
     "Environment_Android",
     "Environment_Desktop",
+    "Environment_DesktopSidecar",
     "Environment_Web",
     "Environment_Workstation",
     "ErrorEvent",
