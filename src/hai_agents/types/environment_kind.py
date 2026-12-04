@@ -2,4 +2,6 @@
 
 import typing
 
-EnvironmentKind = typing.Union[typing.Literal["web", "desktop", "android", "workstation"], typing.Any]
+EnvironmentKind = typing.Union[
+    typing.Literal["web", "desktop", "android", "workstation", "desktop_sidecar"], typing.Any
+]

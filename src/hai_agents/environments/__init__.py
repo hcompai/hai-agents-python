@@ -10,6 +10,7 @@ if typing.TYPE_CHECKING:
         CreateEnvironmentRequestBody,
         CreateEnvironmentRequestBody_Android,
         CreateEnvironmentRequestBody_Desktop,
+        CreateEnvironmentRequestBody_DesktopSidecar,
         CreateEnvironmentRequestBody_Web,
         CreateEnvironmentRequestBody_Workstation,
         ListEnvironmentRevisionsRequestSortItem,
@@ -22,6 +23,7 @@ if typing.TYPE_CHECKING:
         UpdateEnvironmentRequestBody,
         UpdateEnvironmentRequestBody_Android,
         UpdateEnvironmentRequestBody_Desktop,
+        UpdateEnvironmentRequestBody_DesktopSidecar,
         UpdateEnvironmentRequestBody_Web,
         UpdateEnvironmentRequestBody_Workstation,
     )
@@ -29,6 +31,7 @@ _dynamic_imports: typing.Dict[str, str] = {
     "CreateEnvironmentRequestBody": ".types",
     "CreateEnvironmentRequestBody_Android": ".types",
     "CreateEnvironmentRequestBody_Desktop": ".types",
+    "CreateEnvironmentRequestBody_DesktopSidecar": ".types",
     "CreateEnvironmentRequestBody_Web": ".types",
     "CreateEnvironmentRequestBody_Workstation": ".types",
     "ListEnvironmentRevisionsRequestSortItem": ".types",
@@ -41,6 +44,7 @@ _dynamic_imports: typing.Dict[str, str] = {
     "UpdateEnvironmentRequestBody": ".types",
     "UpdateEnvironmentRequestBody_Android": ".types",
     "UpdateEnvironmentRequestBody_Desktop": ".types",
+    "UpdateEnvironmentRequestBody_DesktopSidecar": ".types",
     "UpdateEnvironmentRequestBody_Web": ".types",
     "UpdateEnvironmentRequestBody_Workstation": ".types",
 }
@@ -71,6 +75,7 @@ __all__ = [
     "CreateEnvironmentRequestBody",
     "CreateEnvironmentRequestBody_Android",
     "CreateEnvironmentRequestBody_Desktop",
+    "CreateEnvironmentRequestBody_DesktopSidecar",
     "CreateEnvironmentRequestBody_Web",
     "CreateEnvironmentRequestBody_Workstation",
     "ListEnvironmentRevisionsRequestSortItem",
@@ -83,6 +88,7 @@ __all__ = [
     "UpdateEnvironmentRequestBody",
     "UpdateEnvironmentRequestBody_Android",
     "UpdateEnvironmentRequestBody_Desktop",
+    "UpdateEnvironmentRequestBody_DesktopSidecar",
     "UpdateEnvironmentRequestBody_Web",
     "UpdateEnvironmentRequestBody_Workstation",
 ]
