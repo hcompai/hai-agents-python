@@ -89,7 +89,11 @@ async def _client(ctx: Context, local: bool = False) -> AsyncClient:
         if local and (base_url := credentials.resolve_base_url()):
             # The spawned runtime reads its endpoint from the environment.
             os.environ[credentials.BASE_URL_VAR] = base_url
-        clients[local] = await AsyncClient.local() if local else credentials.make_async_client()
+        clients[local] = (
+            await AsyncClient.local()
+            if local
+            else credentials.make_async_client(headers=credentials.caller_headers("agent"))
+        )
     return clients[local]
 
 

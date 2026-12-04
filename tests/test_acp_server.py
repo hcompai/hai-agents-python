@@ -17,6 +17,7 @@ from acp.schema import (  # noqa: E402
     AgentThoughtChunk,
     AllowedOutcome,
     DeniedOutcome,
+    Implementation,
     RequestPermissionResponse,
     TextContentBlock,
     ToolCallProgress,
@@ -134,7 +135,7 @@ def signed_in(monkeypatch: pytest.MonkeyPatch) -> None:
 
 async def open_session(handle: FakeHandle, conn: FakeConn) -> tuple[acp_server.HaiAcpAgent, FakeClient, str]:
     client = FakeClient(handle)
-    agent = acp_server.HaiAcpAgent(client_factory=lambda: client)  # type: ignore[arg-type,return-value]
+    agent = acp_server.HaiAcpAgent(client_factory=lambda name: client)  # type: ignore[arg-type,return-value]
     agent.on_connect(conn)  # type: ignore[arg-type]
     created = await agent.new_session(cwd="/tmp")
     return agent, client, created.session_id
@@ -268,3 +269,48 @@ async def test_new_session_requires_sign_in(monkeypatch: pytest.MonkeyPatch) -> 
 
     with pytest.raises(RequestError):
         await agent.new_session(cwd="/tmp")
+
+
+async def test_the_editor_name_from_initialize_reaches_the_client_factory() -> None:
+    names: list[str | None] = []
+
+    def factory(name: str | None) -> FakeClient:
+        names.append(name)
+        return FakeClient(FakeHandle([], []))
+
+    agent = acp_server.HaiAcpAgent(client_factory=factory)  # type: ignore[arg-type]
+    agent.on_connect(FakeConn())  # type: ignore[arg-type]
+    await agent.initialize(protocol_version=1, client_info=Implementation(name="zed", version="1"))
+    await agent.new_session(cwd="/tmp")
+
+    assert names == ["zed"]
+
+
+async def test_the_client_factory_gets_no_name_without_client_info() -> None:
+    names: list[str | None] = []
+
+    def factory(name: str | None) -> FakeClient:
+        names.append(name)
+        return FakeClient(FakeHandle([], []))
+
+    agent = acp_server.HaiAcpAgent(client_factory=factory)  # type: ignore[arg-type]
+    agent.on_connect(FakeConn())  # type: ignore[arg-type]
+    await agent.initialize(protocol_version=1)
+    await agent.new_session(cwd="/tmp")
+
+    assert names == [None]
+
+
+def test_acp_clients_are_tagged_as_acp_and_agent_callers() -> None:
+    headers = acp_server.make_client("zed")._client_wrapper.get_headers()
+
+    assert headers["X-HCompany-Client-Type"] == "acp"
+    assert headers["X-HCompany-Caller"] == "agent"
+    assert headers["X-HCompany-Caller-Name"] == "zed"
+
+
+def test_acp_clients_omit_the_caller_name_when_the_editor_gave_none() -> None:
+    headers = acp_server.make_client()._client_wrapper.get_headers()
+
+    assert headers["X-HCompany-Caller"] == "agent"
+    assert "X-HCompany-Caller-Name" not in headers
