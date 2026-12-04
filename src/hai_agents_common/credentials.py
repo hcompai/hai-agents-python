@@ -18,7 +18,6 @@ ApiKey = str | Callable[[], str]
 
 AGENT_VAR = "HAI_AGENT"
 DEFAULT_AGENT = "h/web-surfer-flash"
-CLIENT_TYPE_HEADER = "X-HCompany-Client-Type"
 CALLER_NAME_HEADER = "X-HCompany-Caller-Name"
 
 PORTALS = {
@@ -58,11 +57,9 @@ def resolve_base_url(explicit: str | None = None) -> str | None:
     return explicit or _lookup(BASE_URL_VAR)
 
 
-def make_client(
-    api_key: ApiKey | None = None, base_url: str | None = None, headers: dict[str, str] | None = None
-) -> Client:
+def make_client(api_key: ApiKey | None = None, base_url: str | None = None) -> Client:
     """Build a synchronous SDK client from resolved credentials."""
-    return Client(**_client_kwargs(api_key, base_url), headers=headers)
+    return Client(**_client_kwargs(api_key, base_url))
 
 
 def make_async_client(
@@ -74,7 +71,7 @@ def make_async_client(
 
 def client_headers(client_type: str, caller_name: str | None = None) -> dict[str, str]:
     """Headers naming the channel a request comes through and, when known, the client driving it."""
-    return {CLIENT_TYPE_HEADER: client_type, **({CALLER_NAME_HEADER: caller_name} if caller_name else {})}
+    return {"X-HCompany-Client-Type": client_type, **({CALLER_NAME_HEADER: caller_name} if caller_name else {})}
 
 
 def absolute_share_url(client: Client | AsyncClient, share_path: str) -> str:

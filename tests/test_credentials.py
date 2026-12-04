@@ -243,21 +243,6 @@ def test_login_key_force_replaces_a_stored_key(monkeypatch):
     assert "hk-new" in credentials.GLOBAL_ENV_PATH.read_text()
 
 
-def test_make_client_forwards_extra_headers():
-    client = credentials.make_client(api_key="hk-test", headers={"X-HCompany-Client-Type": "cli"})
-
-    assert client._client_wrapper.get_headers()["X-HCompany-Client-Type"] == "cli"
-
-
-def test_cli_client_tags_its_requests_as_cli(monkeypatch):
-    monkeypatch.setattr(app_module, "_sign_in_if_needed", lambda state: None)
-    state = app_module.AppState(api_key="hk-test", base_url=None, json_output=False)
-
-    client = app_module._client(state)
-
-    assert client._client_wrapper.get_headers()["X-HCompany-Client-Type"] == "cli"
-
-
 def test_client_headers_carry_only_the_client_type_without_a_caller_name():
     assert credentials.client_headers("mcp") == {"X-HCompany-Client-Type": "mcp"}
 
