@@ -305,3 +305,10 @@ def test_make_client_omits_caller_name_when_unknown() -> None:
 
     assert headers["X-HCompany-Client-Type"] == "acp"
     assert "X-HCompany-Caller-Name" not in headers
+
+
+def test_make_client_headers_are_ascii_for_a_non_ascii_caller_name() -> None:
+    headers = acp_server.make_client("Zed Éditeur")._client_wrapper.get_headers()
+
+    for value in headers.values():
+        value.encode("ascii")

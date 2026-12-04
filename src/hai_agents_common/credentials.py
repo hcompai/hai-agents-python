@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
 from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urljoin
@@ -19,6 +20,7 @@ ApiKey = str | Callable[[], str]
 AGENT_VAR = "HAI_AGENT"
 DEFAULT_AGENT = "h/web-surfer-flash"
 CALLER_NAME_HEADER = "X-HCompany-Caller-Name"
+MAX_CALLER_NAME_CHARS = 64
 
 PORTALS = {
     HaiAgentsEnvironment.EU.value: "https://portal.api.eu.hcompany.ai",
@@ -70,8 +72,13 @@ def make_async_client(
 
 
 def client_headers(client_type: str, caller_name: str | None = None) -> dict[str, str]:
-    """Headers naming the channel a request comes through and, when known, the client driving it."""
-    return {"X-HCompany-Client-Type": client_type, **({CALLER_NAME_HEADER: caller_name} if caller_name else {})}
+    """Headers naming the channel a request comes through and, when known, the client driving it.
+
+    The caller name is supplied by the editor or coding agent, so it is reduced to lowercase ``[a-z0-9._-]`` and
+    capped; the header is left out when nothing remains.
+    """
+    caller = re.sub(r"[^a-z0-9._-]", "", (caller_name or "").lower())[:MAX_CALLER_NAME_CHARS]
+    return {"X-HCompany-Client-Type": client_type, **({CALLER_NAME_HEADER: caller} if caller else {})}
 
 
 def absolute_share_url(client: Client | AsyncClient, share_path: str) -> str:
