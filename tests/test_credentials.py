@@ -243,28 +243,16 @@ def test_login_key_force_replaces_a_stored_key(monkeypatch):
     assert "hk-new" in credentials.GLOBAL_ENV_PATH.read_text()
 
 
-def test_caller_headers_carry_the_caller_and_optional_name():
-    assert credentials.caller_headers("human") == {credentials.CALLER_HEADER: "human"}
-    assert credentials.caller_headers("agent", "zed") == {
-        "X-HCompany-Caller": "agent",
-        "X-HCompany-Caller-Name": "zed",
-    }
-    assert credentials.CALLER_NAME_HEADER not in credentials.caller_headers("agent", "")
+def test_make_client_forwards_extra_headers():
+    client = credentials.make_client(api_key="hk-test", headers={"X-HCompany-Client-Type": "cli"})
+
+    assert client._client_wrapper.get_headers()["X-HCompany-Client-Type"] == "cli"
 
 
-def test_make_client_sends_extra_headers():
-    client = credentials.make_client(api_key="hk-test", headers=credentials.caller_headers("unknown"))
-
-    assert client._client_wrapper.get_headers()["X-HCompany-Caller"] == "unknown"
-
-
-@pytest.mark.parametrize(("interactive", "caller"), [(True, "human"), (False, "unknown")])
-def test_cli_client_reports_a_human_only_in_a_terminal(monkeypatch, interactive, caller):
+def test_cli_client_tags_its_requests_as_cli(monkeypatch):
     monkeypatch.setattr(app_module, "_sign_in_if_needed", lambda state: None)
-    monkeypatch.setattr(sys.stdin, "isatty", lambda: interactive, raising=False)
-    monkeypatch.setattr(sys.stdout, "isatty", lambda: interactive, raising=False)
     state = app_module.AppState(api_key="hk-test", base_url=None, json_output=False)
 
     client = app_module._client(state)
 
-    assert client._client_wrapper.get_headers()["X-HCompany-Caller"] == caller
+    assert client._client_wrapper.get_headers()["X-HCompany-Client-Type"] == "cli"

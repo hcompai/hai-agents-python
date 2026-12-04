@@ -92,7 +92,7 @@ async def _client(ctx: Context, local: bool = False) -> AsyncClient:
         clients[local] = (
             await AsyncClient.local()
             if local
-            else credentials.make_async_client(headers=credentials.caller_headers("agent"))
+            else credentials.make_async_client(headers={"X-HCompany-Client-Type": "mcp"})
         )
     return clients[local]
 

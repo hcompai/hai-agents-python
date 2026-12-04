@@ -193,6 +193,9 @@ async def test_a_desktop_run_streams_progress_under_the_kill_switch_and_always_e
             Handle.cancelled = True
 
     class Client:
+        def __init__(self, **_):
+            pass
+
         sessions = SimpleNamespace(bridged_kinds=lambda session_id: ["desktop"] if session_id == "sess_1" else [])
 
         async def start_session(self, **params):
@@ -202,7 +205,7 @@ async def test_a_desktop_run_streams_progress_under_the_kill_switch_and_always_e
         async def aclose(self):
             pass
 
-    monkeypatch.setattr(mcp_server.credentials, "make_async_client", lambda **_: Client())
+    monkeypatch.setattr(mcp_server.credentials, "make_async_client", Client)
     progress: list[str] = []
     logged: list[str] = []
 
@@ -247,6 +250,9 @@ async def test_a_held_call_ends_the_run_and_tells_the_host_what_waits(monkeypatc
             Handle.cancelled = True
 
     class Client:
+        def __init__(self, **_):
+            pass
+
         sessions = SimpleNamespace(bridged_kinds=lambda session_id: [])
 
         async def start_session(self, **params):
@@ -255,7 +261,7 @@ async def test_a_held_call_ends_the_run_and_tells_the_host_what_waits(monkeypatc
         async def aclose(self):
             pass
 
-    monkeypatch.setattr(mcp_server.credentials, "make_async_client", lambda **_: Client())
+    monkeypatch.setattr(mcp_server.credentials, "make_async_client", Client)
 
     async with McpClient(mcp_server.server) as session:
         result = await session.call_tool("run_agent", {"task": "clean up"})
@@ -312,13 +318,13 @@ def test_wire_skill_absent_when_client_dir_missing(monkeypatch, tmp_path) -> Non
     assert wire_skill(c, "hai-agents", mcp_hosts.bundled_skill())[0] is Status.ABSENT
 
 
-async def test_the_mcp_cloud_client_tells_the_backend_an_agent_is_calling(monkeypatch) -> None:
+async def test_mcp_cloud_client_tags_its_requests_as_mcp(monkeypatch) -> None:
     from hai_agents_cli import mcp_server
 
-    built: list[dict] = []
-    monkeypatch.setattr(mcp_server.credentials, "make_async_client", lambda **kwargs: built.append(kwargs) or object())
+    built: dict = {}
+    monkeypatch.setattr(mcp_server.credentials, "make_async_client", lambda **kwargs: built.update(kwargs) or object())
     ctx = SimpleNamespace(request_context=SimpleNamespace(lifespan_context={}))
 
-    await mcp_server._client(ctx)
+    await mcp_server._client(ctx, local=False)
 
-    assert built == [{"headers": {"X-HCompany-Caller": "agent"}}]
+    assert built["headers"] == {"X-HCompany-Client-Type": "mcp"}
