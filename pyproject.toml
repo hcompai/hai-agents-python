@@ -26,7 +26,7 @@ classifiers = [
   "Typing :: Typed",
 ]
 dependencies = [
-  "httpx>=0.23.0,<0.29.0",
+  "httpx>=0.23.0,<0.30.0",
   "pydantic>=2.0,<3",
   "typing_extensions>=4.6",
 ]
