@@ -1458,6 +1458,19 @@ def mcp_serve(ctx: typer.Context) -> None:
     mcp_server.serve()
 
 
+@app.command()
+def acp() -> None:
+    """Serve H agents to Agent Client Protocol editors (Zed, JetBrains, Neovim) over stdio."""
+    if sys.stdin.isatty():
+        console.print("`hai acp` talks ACP over stdio: point your editor's agent settings at it.")
+        return
+    try:
+        from . import acp_server
+    except ModuleNotFoundError as exc:
+        _raise_cli_error(RuntimeError(f"{exc}. Install it with: pip install 'hai-agents[acp]'"))
+    acp_server.serve()
+
+
 @mcp_app.command("install")
 def mcp_install(
     ctx: typer.Context,

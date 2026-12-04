@@ -12,6 +12,19 @@ resolution-markers = [
 ]
 
 [[package]]
+name = "agent-client-protocol"
+version = "1.1.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "pydantic-core" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/1b/36/d3b373c96fbfe5dd76ad70b25826b2017cf5ffe61df2a19d85e5947c0d0c/agent_client_protocol-1.1.0.tar.gz", hash = "sha256:1ef6932a0d95aed6bed4fc9680ce78f3d552780b7fe4704722a177a1ea445040", size = 204148, upload-time = "2026-11-26T00:49:55.969Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a9/d1/2566083a7bd351a19a68c767974167271c4cdb754443c3137fe14653deb2/agent_client_protocol-1.1.0-py3-none-any.whl", hash = "sha256:41c0860f28eee5dcc32c1e22d451008eb8280872dad5f938360a252021e52fd1", size = 134977, upload-time = "2026-11-26T00:49:54.504Z" },
+]
+
+[[package]]
 name = "annotated-doc"
 version = "0.0.4"
 source = { registry = "https://pypi.org/simple" }
@@ -312,7 +325,17 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+acp = [
+    { name = "agent-client-protocol" },
+    { name = "mcp" },
+    { name = "prompt-toolkit" },
+    { name = "python-dotenv" },
+    { name = "pyyaml" },
+    { name = "rich" },
+    { name = "typer" },
+]
 all = [
+    { name = "agent-client-protocol" },
     { name = "hai-drivers", extra = ["cua-cli", "desktop", "desktop-cli", "web-cli"] },
     { name = "mcp" },
     { name = "prompt-toolkit" },
@@ -361,7 +384,9 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "hai-agents", extras = ["cli", "desktop", "shell"], marker = "extra == 'all'" },
+    { name = "agent-client-protocol", marker = "extra == 'acp'", specifier = ">=1.1,<2" },
+    { name = "hai-agents", extras = ["acp", "cli", "desktop", "shell"], marker = "extra == 'all'" },
+    { name = "hai-agents", extras = ["cli"], marker = "extra == 'acp'" },
     { name = "hai-agents", extras = ["shell"], marker = "extra == 'workstation'" },
     { name = "hai-drivers", extras = ["cua-cli", "desktop-cli", "web-cli"], marker = "extra == 'shell'", specifier = ">=0.2.6" },
     { name = "hai-drivers", extras = ["desktop"], marker = "extra == 'desktop'", specifier = ">=0.1.3" },
@@ -379,7 +404,7 @@ requires-dist = [
     { name = "typer", marker = "extra == 'cli'", specifier = ">=0.27.2,<1" },
     { name = "typing-extensions", specifier = ">=4.6" },
 ]
-provides-extras = ["cli", "desktop", "shell", "workstation", "all"]
+provides-extras = ["cli", "acp", "desktop", "shell", "workstation", "all"]
 
 [package.metadata.requires-dev]
 dev = [

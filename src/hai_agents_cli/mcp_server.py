@@ -144,7 +144,7 @@ async def run_agent(
                 steps = 0
                 async for event in handle.stream():
                     steps = await _report(ctx, event, steps)
-                    if _held(event):
+                    if ui.awaits_approval(event):
                         break
                 result = await handle.wait_for_completion()
         finally:
@@ -164,16 +164,6 @@ async def run_agent(
     if result.answer is None or isinstance(result.answer, str):
         return result.answer or ""
     return json.dumps(result.answer, default=str)
-
-
-def _held(event: Any) -> bool:
-    """The session waits on an approval, which ends no stream by itself."""
-    kind, data, _ = ui.unwrap(event)
-    return (
-        kind == "ActiveStateChangeEvent"
-        and data.get("state") == "awaiting_tool_results"
-        and bool(data.get("pending_approvals"))
-    )
 
 
 async def _report(ctx: Context, event: Any, steps: int) -> int:
