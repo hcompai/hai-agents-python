@@ -1,9 +1,9 @@
 {
-  "version": "0.1.38",
+  "version": "0.1.40",
   "sha256": {
-    "darwin-arm64": "8d8365b6ae716747601e92adbfdfd772ac0a45144799e3c1c7c07621aba8056e",
-    "windows-x86_64": "a1703d670a2469d2fc3ad0d84b56cffce7b97df0e7531484ef46ab9d812339c0",
-    "windows-arm64": "3d9ce6a06e753271d67fdd3f033553ee69d3a77e989d98c6c557c0107846f6bf",
-    "linux-x86_64": "8ab36e360111684115f5ddc44fb6fcf597ff7f84eba645bf1da747b0a89e0982"
+    "darwin-arm64": "67f950aef563dabf9be15058ec2ae5b5e0c64db80840a41138bf82684d6c14e3",
+    "windows-x86_64": "c2b766c5449f480c34693024e4fc93beb46eeb691623f9bc06bcee0c19dabd6e",
+    "windows-arm64": "122efd297c1947066d2763957e6edfb30c8cffba64197f31ae310da43b51083e",
+    "linux-x86_64": "36f0a72412372e42eb52b3f7353f15526d2be0578070d81ee8af9871dd908bbf"
   }
 }
