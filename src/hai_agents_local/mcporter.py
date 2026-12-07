@@ -15,10 +15,10 @@ logger = logging.getLogger(__name__)
 
 MCPORTER_HINT = "npm install -g mcporter"
 MCPORTER_RELEASES = "https://github.com/openclaw/mcporter/releases/download"
-MCPORTER_VERSION = "0.17.1"
+MCPORTER_VERSION = "0.17.2"
 MCPORTER_SHA256 = {
-    "darwin-arm64": "fe463c4b2563ff58c8866f1d2f64980d44c82eefbdb101473b87db2516ce9260",
-    "darwin-x86_64": "16413e60684cbd32c3d96a5b42ca357895f32248a4869b2318f1b9f0cb7f1d26",
+    "darwin-arm64": "086ee1f8037e239c0aafb07b191f67eef5fea784b0b102e1d249b4104f6bd2d1",
+    "darwin-x86_64": "3101655e3c41361f83e8136a74390ad940af603a58e31a430bd8d7a55d39932b",
 }
 MCPORTER_HOME = Path.home() / ".hai" / "mcporter"
 
