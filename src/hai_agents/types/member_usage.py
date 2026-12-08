@@ -4,6 +4,7 @@ import typing
 
 import pydantic
 from ..core.pydantic_utilities import IS_PYDANTIC_V2, UniversalBaseModel
+from .usage_totals import UsageTotals
 
 
 class MemberUsage(UniversalBaseModel):
@@ -15,6 +16,10 @@ class MemberUsage(UniversalBaseModel):
     tokens: int
     cost_usd_estimate: float
     user_id: str
+    models_api: typing.Optional[UsageTotals] = pydantic.Field(default=None)
+    """
+    The member's Models API usage (a run is a session); None when h-cashier is off or did not answer.
+    """
 
     if IS_PYDANTIC_V2:
         model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)  # type: ignore # Pydantic v2
