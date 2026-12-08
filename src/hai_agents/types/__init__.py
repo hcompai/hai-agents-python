@@ -127,6 +127,7 @@ if typing.TYPE_CHECKING:
     from .pause_schedule import PauseSchedule
     from .policy_event import PolicyEvent
     from .probe_draft import ProbeDraft
+    from .product_usage import ProductUsage
     from .proxy_pool import ProxyPool
     from .quota_error import QuotaError
     from .quota_error_response import QuotaErrorResponse
@@ -182,6 +183,7 @@ if typing.TYPE_CHECKING:
     from .share_link import ShareLink
     from .skill import Skill
     from .skill_revision_record import SkillRevisionRecord
+    from .source_usage import SourceUsage
     from .token_quota_status import TokenQuotaStatus
     from .tool_approval_batch import ToolApprovalBatch
     from .tool_approval_decided_data import ToolApprovalDecidedData
@@ -208,6 +210,7 @@ if typing.TYPE_CHECKING:
     from .trajectory_event import TrajectoryEvent
     from .trajectory_status import TrajectoryStatus
     from .usage_day import UsageDay
+    from .usage_sources import UsageSources
     from .usage_totals import UsageTotals
     from .user_message_batch import UserMessageBatch
     from .user_message_event import UserMessageEvent
@@ -356,6 +359,7 @@ _dynamic_imports: typing.Dict[str, str] = {
     "PauseSchedule": ".pause_schedule",
     "PolicyEvent": ".policy_event",
     "ProbeDraft": ".probe_draft",
+    "ProductUsage": ".product_usage",
     "ProxyPool": ".proxy_pool",
     "QuotaError": ".quota_error",
     "QuotaErrorResponse": ".quota_error_response",
@@ -409,6 +413,7 @@ _dynamic_imports: typing.Dict[str, str] = {
     "ShareLink": ".share_link",
     "Skill": ".skill",
     "SkillRevisionRecord": ".skill_revision_record",
+    "SourceUsage": ".source_usage",
     "TokenQuotaStatus": ".token_quota_status",
     "ToolApprovalBatch": ".tool_approval_batch",
     "ToolApprovalDecidedData": ".tool_approval_decided_data",
@@ -433,6 +438,7 @@ _dynamic_imports: typing.Dict[str, str] = {
     "TrajectoryEvent": ".trajectory_event",
     "TrajectoryStatus": ".trajectory_status",
     "UsageDay": ".usage_day",
+    "UsageSources": ".usage_sources",
     "UsageTotals": ".usage_totals",
     "UserMessageBatch": ".user_message_batch",
     "UserMessageEvent": ".user_message_event",
@@ -603,6 +609,7 @@ __all__ = [
     "PauseSchedule",
     "PolicyEvent",
     "ProbeDraft",
+    "ProductUsage",
     "ProxyPool",
     "QuotaError",
     "QuotaErrorResponse",
@@ -656,6 +663,7 @@ __all__ = [
     "ShareLink",
     "Skill",
     "SkillRevisionRecord",
+    "SourceUsage",
     "TokenQuotaStatus",
     "ToolApprovalBatch",
     "ToolApprovalDecidedData",
@@ -680,6 +688,7 @@ __all__ = [
     "TrajectoryEvent",
     "TrajectoryStatus",
     "UsageDay",
+    "UsageSources",
     "UsageTotals",
     "UserMessageBatch",
     "UserMessageEvent",

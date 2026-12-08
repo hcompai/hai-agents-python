@@ -9742,6 +9742,17 @@
             "type": "string",
             "format": "uuid",
             "title": "User Id"
+          },
+          "models_api": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UsageTotals"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The member's Models API usage (a run is a session); None when h-cashier is off or did not answer."
           }
         },
         "type": "object",
@@ -9800,6 +9811,16 @@
             },
             "type": "array",
             "title": "Clients"
+          },
+          "sources": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UsageSources"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -10202,6 +10223,16 @@
             },
             "type": "array",
             "title": "Clients"
+          },
+          "sources": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UsageSources"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -11128,6 +11159,46 @@
         ],
         "title": "ProbeDraft",
         "description": "A completion probe drafted from a schedule's labelled runs, to review and set as the schedule's `probe`."
+      },
+      "ProductUsage": {
+        "properties": {
+          "runs": {
+            "type": "integer",
+            "title": "Runs"
+          },
+          "tokens": {
+            "type": "integer",
+            "title": "Tokens"
+          },
+          "cost_usd_estimate": {
+            "type": "number",
+            "title": "Cost Usd Estimate"
+          },
+          "product": {
+            "type": "string",
+            "title": "Product"
+          },
+          "caused_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caused By"
+          }
+        },
+        "type": "object",
+        "required": [
+          "runs",
+          "tokens",
+          "cost_usd_estimate",
+          "product"
+        ],
+        "title": "ProductUsage",
+        "description": "Usage of one product; ``caused_by`` is ``models_api`` for calls made straight through the inference gateway.\n\nFor Models API usage a run is a session, not a request."
       },
       "ProxyPool": {
         "type": "string",
@@ -12695,6 +12766,27 @@
         "title": "SkillRevisionRecord",
         "description": "One stored revision of a skill, without its content."
       },
+      "SourceUsage": {
+        "properties": {
+          "totals": {
+            "$ref": "#/components/schemas/UsageTotals"
+          },
+          "products": {
+            "items": {
+              "$ref": "#/components/schemas/ProductUsage"
+            },
+            "type": "array",
+            "title": "Products"
+          }
+        },
+        "type": "object",
+        "required": [
+          "totals",
+          "products"
+        ],
+        "title": "SourceUsage",
+        "description": "Usage reported by one source, in total and per product; a Models API run is a session."
+      },
       "TokenQuotaStatus": {
         "properties": {
           "limit": {
@@ -13311,6 +13403,30 @@
         ],
         "title": "UsageDay",
         "description": "Usage of one UTC day."
+      },
+      "UsageSources": {
+        "properties": {
+          "agent_runs": {
+            "$ref": "#/components/schemas/SourceUsage"
+          },
+          "models_api": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceUsage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None when h-cashier is off or did not answer."
+          }
+        },
+        "type": "object",
+        "required": [
+          "agent_runs"
+        ],
+        "title": "UsageSources",
+        "description": "Usage per source: Agent Platform runs (the ledger) and Models API calls (h-cashier)."
       },
       "UsageTotals": {
         "properties": {
