@@ -1,4 +1,4 @@
-"""Shell desktop bridge: the agent's shell runs here and drives this machine with the desk, cua, web and holotab CLIs."""
+"""Shell desktop bridge: the agent's shell runs here and drives this machine with the desk, cua and web CLIs."""
 
 from __future__ import annotations
 
@@ -324,12 +324,12 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         if desk is None:
             raise ImportError(INSTALL_HINT)
         beside = os.pathsep.join([os.path.dirname(desk), path])
-        cua, web, rg, holotab = (shutil.which(cli, path=beside) for cli in ("cua", "web", "rg", "holotab"))
+        cua, web, rg = (shutil.which(cli, path=beside) for cli in ("cua", "web", "rg"))
         # A file on Windows only: the bash beside `git`, which is looked up there in the current folder first.
         shell = [bash()] if os.path.dirname(bash()) else []
-        programs = [desk, cua, web, holotab, *shell]
+        programs = [desk, cua, web, *shell]
         _refuse_what_runs_the_session(self.workspace, shell)
-        tools = self._shell_programs(desk=desk, cua=cua, web=web, rg=rg, holotab=holotab)
+        tools = self._shell_programs(desk=desk, cua=cua, web=web, rg=rg)
         logger.info("workstation workspace: %s", self.workspace)
         environment = {
             # The agent has no terminal: an editor or a pager would wait for it until the command times out.
@@ -387,14 +387,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
                 _refuse_a_guard_in(self.workspace, guard)
             host = _host_cua(environment)
             # `web` and `desk` keep their daemon's socket in /tmp, and `web` reads Chrome's profile: the rules close both.
-            # `holotab` keeps its daemon under ~/.hai/holotab and registers its host in Chrome's profile.
-            host["outside"] = [
-                *host.get("outside", []),
-                "web",
-                "desk",
-                *_desk_aliases(),
-                *(["holotab"] if holotab else []),
-            ]
+            host["outside"] = [*host.get("outside", []), "web", "desk", *_desk_aliases()]
             asked = [
                 f"{does} {', '.join(what)}"
                 for does, what in (("reach", self.allowed_domains), ("write", self.writable_folders))
@@ -932,18 +925,17 @@ def _desk_aliases() -> list[str]:
 
 
 def _screenshot_folders(environment: Mapping[str, str]) -> list[Path]:
-    """Where `cua`, `desk`, `web` and `holotab` save the images they attach."""
+    """Where `cua`, `desk` and `web` save the images they attach."""
     cua = _cua(environment)
     return [cua.state(), cua.shots(), *_session_shots(environment)]
 
 
 def _session_shots(environment: Mapping[str, str]) -> list[Path]:
-    """Where this session's `desk`, `web` and `holotab` save their images."""
+    """Where this session's `desk` and `web` save their images."""
     from desktop_cli.common import shots_dir as desk_shots
-    from hai_drivers.web.holotab.commands import ShotFolder
     from web_cli.common import shots_dir as web_shots
 
-    return [desk_shots(environment), web_shots(environment), ShotFolder(environment.get("CUA_SESSION", "default")).path]
+    return [desk_shots(environment), web_shots(environment)]
 
 
 class _Helpers:

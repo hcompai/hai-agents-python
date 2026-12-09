@@ -398,8 +398,8 @@ A workspace that holds the Python environment `hai-agents` runs from, or code it
 does, stays writable with a warning: the agent's commands can change code that runs outside the sandbox.
 A folder on `PATH` that is in the workspace, such as an activated `.venv/bin`, is taken off `PATH` for the process
 and the agent's commands, with a warning: the agent calls a program there by its path, as in `.venv/bin/pytest`.
-The agent's `PATH` is yours behind a folder of the session's own programs, `desk` and its commands, `cua`, `web`,
-`rg` and `holotab`: its `python3` and `pip` are yours, not the Python `hai-agents` runs on.
+The agent's `PATH` is yours behind a folder of the session's own programs, `desk` and its commands, `cua`, `web`
+and `rg`: its `python3` and `pip` are yours, not the Python `hai-agents` runs on.
 
 `h/holo-code` asks before each command, as does any agent with `command_approval: "required"`: `y` runs it, `a` runs
 it and adds it to `~/.config/hai/allowed-commands`, `n` refuses. From code, read `result.pending_approvals` and answer
