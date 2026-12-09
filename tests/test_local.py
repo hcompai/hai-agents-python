@@ -1269,14 +1269,14 @@ class TestDriverInterfaces:
                 "execute",
                 {
                     "command": "pwd -P; echo $COORDINATE_SYSTEM $CUA_SESSION $WEB_SESSION $CUA_CURSOR $RUN_CONFIG"
-                    " $GIT_EDITOR $GIT_SEQUENCE_EDITOR $GIT_PAGER $PAGER; command -v desk web cua click holotab python3"
+                    " $GIT_EDITOR $GIT_SEQUENCE_EDITOR $GIT_PAGER $PAGER; command -v desk web cua click python3"
                 },
             )
             assert error is None and result["exit_code"] == 0
             out = result["stdout"].split()
             assert out[0] == str((tmp_path / "hai" / bridge.session_id).resolve())
             assert out[1:6] == ["0-1000", *[bridge.session_id] * 2, "off", "/run/config.json"]
-            assert out[6:10] == ["true", "true", "more", "cat"] and len(out) == 16
+            assert out[6:10] == ["true", "true", "more", "cat"] and len(out) == 15
             assert not any(
                 os.path.samefile(os.path.dirname(found), sysconfig.get_path("scripts")) for found in out[10:]
             )
@@ -1384,23 +1384,20 @@ class TestDriverInterfaces:
         assert not scratch.exists() and not (own_shots / "0002.png").exists()
         assert (shots / "0001.png").exists() and (workspace / "report.txt").exists()
 
-    @pytest.mark.parametrize("tool", ["desk", "web", "holotab"])
+    @pytest.mark.parametrize("tool", ["desk", "web"])
     def test_teardown_removes_its_session_images_and_leaves_another_sessions_images(self, tmp_path, monkeypatch, tool):
         pytest.importorskip("hai_drivers.code_sandbox.local.driver")
         import desktop_cli.common
         import web_cli.common
-        from hai_drivers.web.holotab import commands
 
         monkeypatch.setattr(desktop_cli.common, "_shots_root", lambda: tmp_path / "desk")
         monkeypatch.setattr(web_cli.common, "_shots_root", lambda base: tmp_path / "web")
-        monkeypatch.setattr(commands, "holotab_dir", lambda: tmp_path / "holotab")
 
         def image(session):
             environment = {"CUA_SESSION": session, "WEB_SESSION": session}
             folder = {
                 "desk": desktop_cli.common.shots_dir(environment),
                 "web": web_cli.common.shots_dir(environment),
-                "holotab": commands.ShotFolder(session).path,
             }[tool]
             folder.mkdir(mode=0o700, parents=True, exist_ok=True)
             shot = folder / "0001.png"
@@ -1703,9 +1700,7 @@ class TestDriverInterfaces:
         assert str(tmp_path / ".config" / "hai") in json.loads(rules.read_text())["filesystem"]["denyWrite"]
 
     @pytest.mark.skipif(os.name == "nt", reason="the stand-in srt is a shell script")
-    def test_workstation_runs_a_command_made_only_of_web_desk_or_holotab_outside_the_sandbox(
-        self, tmp_path, monkeypatch
-    ):
+    def test_workstation_runs_a_command_made_only_of_web_or_desk_outside_the_sandbox(self, tmp_path, monkeypatch):
         pytest.importorskip("hai_drivers.code_sandbox.local.sandbox_runtime")
         from hai_agents_local import workstation
 
@@ -1724,37 +1719,15 @@ class TestDriverInterfaces:
             assert driver.execute("web --version | cat").success
             assert driver.execute("desk --help").success
             assert driver.execute("click --help").stdout.startswith("usage: desk click")
-            assert driver.execute("holotab help").success
         ran = confined.read_text()
         assert "web --version | cat" in ran
-        assert not any(outside in ran for outside in ("web --help", "desk --help", "click --help", "holotab help"))
+        assert not any(outside in ran for outside in ("web --help", "desk --help", "click --help"))
 
     @pytest.mark.skipif(os.name == "nt", reason="the stand-in srt is a shell script")
-    def test_workstation_starts_its_sandbox_without_holotab(self, tmp_path, monkeypatch):
-        pytest.importorskip("hai_drivers.code_sandbox.local.sandbox_runtime")
-        from hai_agents_local import workstation
-
-        srt = tmp_path / "bin" / "srt"
-        srt.parent.mkdir()
-        srt.write_text('#!/bin/sh\nexec bash -c "$4"\n')
-        srt.chmod(0o755)
-        which = shutil.which
-        monkeypatch.setattr(shutil, "which", lambda name, **kw: None if name == "holotab" else which(name, **kw))
-        monkeypatch.setenv("HOME", str(tmp_path))
-        monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
-        monkeypatch.setenv("PATH", os.pathsep.join([str(srt.parent), os.defpath]))
-        monkeypatch.setattr(workstation, "shell_sandbox", shell_sandbox)
-        monkeypatch.setattr(workstation, "_host_cua", lambda environment: {})
-        bridge = WorkstationBridge(api_key="k", workspace=str(tmp_path / "workspace"))
-        with bridge.create_driver() as driver:
-            assert driver.execute("desk --help").success
-
-    @pytest.mark.skipif(os.name == "nt", reason="the stand-in srt is a shell script")
-    def test_a_screenshot_cua_desk_web_or_holotab_saves_reaches_the_agent(self, tmp_path, monkeypatch):
+    def test_a_screenshot_cua_desk_or_web_saves_reaches_the_agent(self, tmp_path, monkeypatch):
         pytest.importorskip("hai_drivers.code_sandbox.local.sandbox_runtime")
         import desktop_cli.common
         import web_cli.common
-        from hai_drivers.web.holotab.commands import ShotFolder
 
         from hai_agents_local import workstation
 
@@ -1778,7 +1751,6 @@ class TestDriverInterfaces:
                 tmp_path / "cua",
                 desktop_cli.common.shots_dir(environment),
                 web_cli.common.shots_dir(environment),
-                ShotFolder(bridge.session_id).path,
             )
         ]
         for shot in shots:
