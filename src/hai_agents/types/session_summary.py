@@ -52,6 +52,11 @@ class SessionSummary(UniversalBaseModel):
     Set while the session is flagged for attention.
     """
 
+    metadata: typing.Optional[typing.Dict[str, str]] = pydantic.Field(default=None)
+    """
+    The session's metadata: the request's own keys, plus ``workflow_type`` when it was stamped. A Temporal activity's sessions carry ``workflow_id``, ``workflow_run_id`` and ``activity_id``; its retries reuse the same session.
+    """
+
     if IS_PYDANTIC_V2:
         model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)  # type: ignore # Pydantic v2
     else:

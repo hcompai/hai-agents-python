@@ -12535,6 +12535,14 @@
               }
             ],
             "description": "Set while the session is flagged for attention."
+          },
+          "metadata": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Metadata",
+            "description": "The session's metadata: the request's own keys, plus ``workflow_type`` when it was stamped. A Temporal activity's sessions carry ``workflow_id``, ``workflow_run_id`` and ``activity_id``; its retries reuse the same session."
           }
         },
         "additionalProperties": false,
