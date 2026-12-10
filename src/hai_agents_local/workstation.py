@@ -358,7 +358,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         # Its real path, read before any command runs: teardown runs it unconfined.
         ends = os.path.realpath(cua) if cua and (not self.only or "cua" in self.only) else None
         scratch, holotab_shots = _cua(host).state(), _holotab_shots(host)
-        self._helpers = _Helpers(ends, host, scratch, [holotab_shots])
+        self._helpers = _Helpers(ends, host, [scratch, *_settings_folders(host)], [holotab_shots])
         resolver = self._serve_connections(environment)
         policy: CommandPolicy | None = None
         allowed: Path | None = None
@@ -950,6 +950,15 @@ def _holotab_shots(environment: Mapping[str, str]) -> Path:
     return ShotFolder(environment.get(HOLOTAB_SESSION_VAR, "default")).path
 
 
+def _settings_folders(environment: Mapping[str, str]) -> list[Path]:
+    """The folders of this session's `cua`, `web` and `desk` settings files, which outlive the session."""
+    from desktop_cli.config import session_file as desk_settings
+    from web_cli.common import session_file as web_settings
+
+    session = environment.get(SESSION_VAR) or "default"
+    return [_cua(environment).session_file().parent, web_settings(session).parent, desk_settings(session).parent]
+
+
 def _write_cli_settings(
     programs: Mapping[str, str | None], environment: Mapping[str, str], width: int | None, shots: Path
 ) -> None:
@@ -979,13 +988,16 @@ def _write_cli_settings(
 
 
 class _Helpers:
-    """What a session leaves on this machine beside its workspace, removed at its end: its `cua` session and images.
+    """What a session leaves on this machine beside its workspace, removed at its end: its `cua` session, its CLI
+    settings and its images.
 
     The `cua`, `desk` and `web` daemons serve every session of this user, so they stay; `desk` and `web` exit when idle.
     """
 
-    def __init__(self, cua: str | None, environment: Mapping[str, str], scratch: Path, folders: Iterable[Path]) -> None:
-        self.cua, self.environment, self.scratch = cua, dict(environment), scratch
+    def __init__(
+        self, cua: str | None, environment: Mapping[str, str], scratch: Iterable[Path], folders: Iterable[Path]
+    ) -> None:
+        self.cua, self.environment, self.scratch = cua, dict(environment), list(scratch)
         self.folders = {folder.resolve() for folder in folders}
         self.shots: set[Path] = set()
 
@@ -1007,7 +1019,8 @@ class _Helpers:
                     capture_output=True,
                     timeout=HELPER_TIMEOUT_S,
                 )
-        shutil.rmtree(self.scratch, ignore_errors=True)
+        for folder in self.scratch:
+            shutil.rmtree(folder, ignore_errors=True)
         for shot in self.shots:
             shot.unlink(missing_ok=True)
 

@@ -1367,6 +1367,10 @@ class TestDriverInterfaces:
             bridge._driver.close()
         scratch.mkdir(parents=True, exist_ok=True)
         (scratch / "probe.png").write_text("probe")
+        written = workstation._settings_folders({"HOLO_SESSION_ID": bridge.session_id})
+        for folder in written:
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "config.toml").write_text("")
         settings = (calls / "log").read_text().split("\n")[:-1]
         (calls / "log").unlink()
         bridge.teardown()
@@ -1379,6 +1383,7 @@ class TestDriverInterfaces:
         ]
         assert (calls / "log").read_text().split("\n")[:-1] == ["cua end"]
         assert not scratch.exists() and not shots.exists() and (workspace / "report.txt").exists()
+        assert not any(folder.exists() for folder in written)
 
     @pytest.mark.parametrize("tool", ["desk", "web", "holotab"])
     def test_teardown_removes_its_session_images_and_leaves_another_sessions_images(self, tmp_path, monkeypatch, tool):
