@@ -193,7 +193,7 @@ _SHELLS = frozenset({"sh", "bash", "zsh", "dash"})
 _BEFORE_PROGRAM = frozenset(
     "! { if then elif else do while until env exec nohup time xargs sudo command nice timeout stdbuf caffeinate".split()
 )
-_READS_THE_SCREEN = frozenset({"screenshot", "settle", "zoom", "show", "windows", "pointer", "coords"})
+_READS_THE_SCREEN = frozenset({"screenshot", "settle", "zoom", "show", "windows", "pointer"})
 
 
 def _workspace(session_id: str) -> Path:
@@ -298,6 +298,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         self.allowed_domains, self.writable_folders = list(allowed_domains), list(writable_folders)
         self._starter: tempfile.TemporaryDirectory[str] | None = None
         self._tools: tempfile.TemporaryDirectory[str] | None = None
+        self._shots: tempfile.TemporaryDirectory[str] | None = None
         self._mcporter: tempfile.TemporaryDirectory[str] | None = None
         self._resolver: Resolver | None = None
         self._srt: str | None = None
@@ -351,10 +352,13 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             "PATH": os.pathsep.join([str(tools), path]),
         }
         host = {**os.environ, **environment}
-        _write_cli_settings({"cua": cua, "web": web, "desk": desk}, host, self.max_image_width)
+        self._shots = tempfile.TemporaryDirectory(prefix=f"{_OWN}shots-", dir=_private_temp(self.workspace))
+        shots = Path(self._shots.name).resolve()
+        _write_cli_settings({"cua": cua, "web": web, "desk": desk}, host, self.max_image_width, shots)
         # Its real path, read before any command runs: teardown runs it unconfined.
         ends = os.path.realpath(cua) if cua and (not self.only or "cua" in self.only) else None
-        self._helpers = _Helpers(ends, host, _cua(host).state(), _session_shots(host))
+        scratch, holotab_shots = _cua(host).state(), _holotab_shots(host)
+        self._helpers = _Helpers(ends, host, scratch, [holotab_shots])
         resolver = self._serve_connections(environment)
         policy: CommandPolicy | None = None
         allowed: Path | None = None
@@ -453,7 +457,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             environment_variables=environment,
             policy=policy,
             sandbox=sandbox,
-            folders=_screenshot_folders({**os.environ, **environment}),
+            folders=[scratch, shots, holotab_shots],
         )
 
     def teardown(self) -> None:
@@ -463,10 +467,10 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
                 helpers.stop()
         finally:
             self._stop_connections()
-            for folder in (self._tools, self._starter):
+            for folder in (self._tools, self._starter, self._shots):
                 if folder is not None:
                     folder.cleanup()
-            self._tools = self._starter = None
+            self._tools = self._starter = self._shots = None
         if self.workspace == Path.home() / "hai" / self.session_id and any(self.workspace.glob("*")):
             # A warning, so that it shows where nothing sets logging up: `holo`, `holo mcp`, a script.
             logger.warning("the agent's files stay in %s", self.workspace)
@@ -939,41 +943,30 @@ def _desk_aliases() -> list[str]:
     return sorted(COMMANDS.keys() - DESK_ONLY)
 
 
-def _screenshot_folders(environment: Mapping[str, str]) -> list[Path]:
-    """Where `cua`, `desk`, `web` and `holotab` save the images they attach."""
-    cua = _cua(environment)
-    return [cua.state(), cua.shots(), *_session_shots(environment)]
-
-
-def _session_shots(environment: Mapping[str, str]) -> list[Path]:
-    """Where this session's `desk`, `web` and `holotab` save their images."""
-    from desktop_cli import config as desk_config
-    from desktop_cli.common import shots_folder
+def _holotab_shots(environment: Mapping[str, str]) -> Path:
+    """Where this session's `holotab` saves its images."""
     from hai_drivers.web.holotab.commands import ShotFolder
-    from web_cli.common import Session, load_settings
 
-    session = environment.get(SESSION_VAR) or "default"
-    home = environment.get("HOME")
-    desk = shots_folder(desk_config.load(session, home=home).shots_root, session)
-    web = Session(id=session, settings=load_settings(session)).shots
-    return [desk, web, ShotFolder(environment.get(HOLOTAB_SESSION_VAR, "default")).path]
+    return ShotFolder(environment.get(HOLOTAB_SESSION_VAR, "default")).path
 
 
-def _write_cli_settings(programs: Mapping[str, str | None], environment: Mapping[str, str], width: int | None) -> None:
-    """Set the session's coordinates and screenshot width in each CLI found, with `<cli> session set`.
+def _write_cli_settings(
+    programs: Mapping[str, str | None], environment: Mapping[str, str], width: int | None, shots: Path
+) -> None:
+    """Set each CLI's coordinates, screenshot width and screenshot folder for the session, with `<cli> session set`.
 
-    Every key is set, cleared ones included, as a session's settings file outlives it. `cua` without its daemon,
-    which macOS stops without screen permission, gets a warning: the shell runs anyway.
+    Every key is set, as a session's settings file outlives it. `cua` without its daemon, which macOS stops without
+    screen permission, gets a warning: the shell runs anyway.
 
     Raises:
         RuntimeError: `web` or `desk` refused the settings.
     """
     shared = {"coordinates": COORDINATES, "max_image_width": "" if width is None else str(width)}
-    keys = {"cua": {**shared, "socket": ""}, "web": shared, "desk": shared}
     for name, program in programs.items():
         if program is None:
             continue
-        command = [program, "session", "set", *(f"{key}={value}" for key, value in keys[name].items())]
+        keys = {**shared, "shots_root": str(shots / name), **({"socket": ""} if name == "cua" else {})}
+        command = [program, "session", "set", *(f"{key}={value}" for key, value in keys.items())]
         done = subprocess.run(
             command, env=dict(environment), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60
         )
@@ -1005,8 +998,7 @@ class _Helpers:
                     self.shots.add(path)
 
     def stop(self) -> None:
-        # `cua end` starts a daemon where none runs: one that has stopped holds nothing of the session.
-        if self.cua is not None and _cua_daemon_listens(self.environment):
+        if self.cua is not None:
             with contextlib.suppress(OSError, subprocess.SubprocessError):
                 subprocess.run(
                     [self.cua, "end"],
@@ -1025,11 +1017,6 @@ def _machine_settings() -> Path:
     them, outside the sandbox, run or reach it."""
     home = Path(os.environ["APPDATA"]) if sys.platform == "win32" else Path.home() / ".config"
     return home / "hai-drivers"
-
-
-def _cua_daemon_listens(environment: Mapping[str, str]) -> bool:
-    cua = _cua(environment)
-    return cua.pipe or cua.socket.exists()
 
 
 def _texts(value: Json) -> Iterator[str]:

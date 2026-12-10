@@ -261,23 +261,6 @@ class _FakeLocalDriver:
     """Stands in for LocalDesktopDriver, whose module cannot even import without a display."""
 
 
-def _shots_under(root: Path, monkeypatch) -> None:
-    """Have `cua`, `desk` and `web` keep every session's screenshots under ``root/<cli>``, by their machine files."""
-    desktop_config = pytest.importorskip("desktop_cli.config")
-    machine = root / "home" / ".config" / "hai-drivers"
-    machine.mkdir(parents=True, exist_ok=True)
-    for cli in ("cua", "web", "desk"):
-        (machine / f"{cli}.toml").write_text(f'shots_root = "{(root / cli).as_posix()}"\n')
-    monkeypatch.setenv("HOME", str(root / "home"))
-    monkeypatch.setattr(desktop_config, "MACHINE_FILE", machine / "desk.toml")
-
-
-def _session_shots(session: str) -> list[Path]:
-    from hai_agents_local import workstation
-
-    return workstation._session_shots({"HOLO_SESSION_ID": session, "CUA_SESSION": session})
-
-
 def _stub_local_driver(monkeypatch):
     module = types.ModuleType("hai_drivers.desktop.local")
     module.LocalDesktopDriver = _FakeLocalDriver
@@ -1360,64 +1343,68 @@ class TestDriverInterfaces:
         self, tmp_path, monkeypatch
     ):
         pytest.importorskip("hai_drivers.code_sandbox.local.driver")
-        import desktop_cli.common
-        import web_cli.common
-
         from hai_agents_local import workstation
 
-        tools, calls, shots, workspace = (tmp_path / name for name in ("bin", "calls", "shots", "workspace"))
-        for folder in (tools, calls, shots):
+        tools, calls, workspace = (tmp_path / name for name in ("bin", "calls", "workspace"))
+        for folder in (tools, calls):
             folder.mkdir(mode=0o700)
-        (tools / "desk").write_text(
-            '#!/bin/sh\necho "$(basename "$0") $* $CUA_SESSION" >> "$CALLS/log"\n'
-            'case "$*" in shot) echo new > "$SHOTS/0002.png"; echo "@@attach $SHOTS/0002.png" ;; esac\n'
-        )
+        (tools / "desk").write_text('#!/bin/sh\necho "$(basename "$0") $*" >> "$CALLS/log"\n')
         (tools / "desk").chmod(0o755)
         for name in ("cua", "web"):
             shutil.copy2(tools / "desk", tools / name)
-        _shots_under(shots, monkeypatch)
+        monkeypatch.setenv("HOME", str(tmp_path))
         monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
         monkeypatch.setenv("CALLS", str(calls))
         monkeypatch.setattr(workstation.sysconfig, "get_path", lambda name: str(tools))
-        monkeypatch.setattr(workstation, "_cua_daemon_listens", lambda environment: True)
         bridge = WorkstationBridge(api_key="k", workspace=str(workspace), sandbox=False)
-        _, own_shots, _ = _session_shots(bridge.session_id)
-        (_session_shots("another-session")[1] / "0001.png").write_text("another session's")
-        monkeypatch.setenv("SHOTS", str(own_shots))
         bridge._driver = bridge.create_driver()
+        shots = Path(bridge._shots.name)
         scratch = workstation._cua({"HOLO_SESSION_ID": bridge.session_id}).state()
         try:
-            assert bridge._dispatch("execute", {"command": "web shot; echo done > report.txt"})[1] is None
+            command = f"mkdir -p {shots}/web && echo new > {shots}/web/0002.png; echo done > report.txt"
+            assert bridge._dispatch("execute", {"command": command})[1] is None
         finally:
             bridge._driver.close()
         scratch.mkdir(parents=True, exist_ok=True)
         (scratch / "probe.png").write_text("probe")
+        settings = (calls / "log").read_text().split("\n")[:-1]
         (calls / "log").unlink()
         bridge.teardown()
 
-        assert (calls / "log").read_text().split("\n")[:-1] == [f"cua end {bridge.session_id}"]
-        assert not scratch.exists() and not (own_shots / "0002.png").exists()
-        assert (_session_shots("another-session")[1] / "0001.png").exists() and (workspace / "report.txt").exists()
+        width = f"coordinates=0-1000 max_image_width= shots_root={shots.resolve()}"
+        assert settings == [
+            f"cua session set {width}/cua socket=",
+            f"web session set {width}/web",
+            f"desk session set {width}/desk",
+        ]
+        assert (calls / "log").read_text().split("\n")[:-1] == ["cua end"]
+        assert not scratch.exists() and not shots.exists() and (workspace / "report.txt").exists()
 
     @pytest.mark.parametrize("tool", ["desk", "web", "holotab"])
     def test_teardown_removes_its_session_images_and_leaves_another_sessions_images(self, tmp_path, monkeypatch, tool):
         pytest.importorskip("hai_drivers.code_sandbox.local.driver")
         from hai_drivers.web.holotab import commands
 
-        _shots_under(tmp_path, monkeypatch)
+        from hai_agents_local import workstation
+
         monkeypatch.setattr(commands, "holotab_dir", lambda: tmp_path / "holotab")
+        monkeypatch.setattr(workstation, "_write_cli_settings", lambda *args: None)
+        folders: dict[str, Path] = {}
 
         def image(session):
-            folder = dict(zip(("desk", "web", "holotab"), _session_shots(session)))[tool]
+            folder = folders.get(session) or commands.ShotFolder(session).path
             folder.mkdir(mode=0o700, parents=True, exist_ok=True)
             shot = folder / "0001.png"
             shot.write_bytes(PNG)
             return shot
 
         bridge = WorkstationBridge(api_key="k", workspace=str(tmp_path / "workspace"), sandbox=False)
-        own, other = image(bridge.session_id), image("another-session")
         bridge._driver = bridge.create_driver()
         bridge._helpers.cua = None
+        if tool != "holotab":
+            folders[bridge.session_id] = Path(bridge._shots.name) / tool / bridge.session_id
+            folders["another-session"] = tmp_path / tool / "another-session"
+        own, other = image(bridge.session_id), image("another-session")
         try:
             result, error = bridge._dispatch(
                 "submit_command", {"request_id": "images", "command": f"echo '@@attach {own}'; echo '@@attach {other}'"}
@@ -1525,7 +1512,6 @@ class TestDriverInterfaces:
         (tmp_path / "tmp").symlink_to(tmp_path / "private")
         monkeypatch.setattr(sys, "platform", "darwin")
         monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: subprocess.CompletedProcess(args, 0))
-        _shots_under(tmp_path, monkeypatch)
         monkeypatch.setattr(
             workstation,
             "_cua",
@@ -1767,8 +1753,6 @@ class TestDriverInterfaces:
     @pytest.mark.skipif(os.name == "nt", reason="the stand-in srt is a shell script")
     def test_a_screenshot_cua_desk_web_or_holotab_saves_reaches_the_agent(self, tmp_path, monkeypatch):
         pytest.importorskip("hai_drivers.code_sandbox.local.sandbox_runtime")
-        import desktop_cli.common
-        import web_cli.common
         from hai_drivers.web.holotab.commands import ShotFolder
 
         from hai_agents_local import workstation
@@ -1777,18 +1761,22 @@ class TestDriverInterfaces:
         srt.parent.mkdir()
         srt.write_text('#!/bin/sh\nexec bash -c "$4"\n')
         srt.chmod(0o755)
-        _shots_under(tmp_path, monkeypatch)
+        monkeypatch.setenv("HOME", str(tmp_path))
         monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
         monkeypatch.setenv("PATH", os.pathsep.join([str(srt.parent), os.defpath]))
         monkeypatch.setattr(workstation, "shell_sandbox", shell_sandbox)
         monkeypatch.setattr(workstation, "_host_cua", lambda environment: {})
+        monkeypatch.setattr(workstation, "_write_cli_settings", lambda *args: None)
         bridge = WorkstationBridge(api_key="k", workspace=str(tmp_path / "workspace"))
-        cua = workstation._cua({"HOME": str(tmp_path / "home"), "HOLO_SESSION_ID": bridge.session_id}).shots()
-        shots = [folder / "0001.png" for folder in (cua, *_session_shots(bridge.session_id))]
-        for shot in shots:
-            shot.parent.mkdir(parents=True, exist_ok=True)
-            shot.write_bytes(PNG)
         with bridge.create_driver() as driver:
+            own = Path(bridge._shots.name)
+            cua = workstation._cua({"HOLO_SESSION_ID": bridge.session_id}).state()
+            shots = [
+                folder / "0001.png" for folder in (cua, own / "cua", own / "web", ShotFolder(bridge.session_id).path)
+            ]
+            for shot in shots:
+                shot.parent.mkdir(parents=True, exist_ok=True)
+                shot.write_bytes(PNG)
             attached = [
                 [*driver.submit_command(request_id=str(index), command=f"echo '@@attach {shot}'").attachments]
                 for index, shot in enumerate(shots)
