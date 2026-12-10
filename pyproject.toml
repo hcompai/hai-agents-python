@@ -45,10 +45,10 @@ acp = [
   "hai-agents[cli]",
 ]
 desktop = [
-  "hai-drivers[desktop]>=0.2.7",
+  "hai-drivers[desktop]>=0.3.0",
 ]
 shell = [
-  "hai-drivers[cua-cli,desktop-cli,web-cli]>=0.2.7",
+  "hai-drivers[cua-cli,desktop-cli,web-cli]>=0.3.0",
   "mcp>=2.2,<3",
   "python-dotenv>=1.2.3,<2",
   "pynput>=1.7.6; sys_platform == 'win32'",
