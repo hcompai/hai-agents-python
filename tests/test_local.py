@@ -73,15 +73,11 @@ class TestLocalizeAgent:
         assert isinstance(bridge, bridge_type)
         assert localized["environments"][0] == {**agent["environments"][0], "session_id": bridge.session_id}
 
-    @pytest.mark.parametrize(("spec", "width"), [({"screenshot_max_width": 1280}, "1280"), ({}, "1920")])
+    @pytest.mark.parametrize(("spec", "width"), [({"screenshot_max_width": 1280}, 1280), ({}, 1920)])
     def test_a_shell_desktop_caps_its_cli_screenshots_at_the_spec_width(self, spec, width):
         agent = {"name": "x", "environments": [{"kind": "desktop", "mode": {"type": "shell"}, **spec}]}
         _, [bridge], _ = localize_agent(agent, api_key=API_KEY)
-        assert bridge.environment_variables == {
-            "WEB_MAX_IMAGE_WIDTH": width,
-            "CUA_MAX_IMAGE_DIMENSION": width,
-            "DESK_MAX_IMAGE_WIDTH": width,
-        }
+        assert (bridge.max_image_width, bridge.environment_variables) == (width, {})
 
     def test_a_shell_desktop_brings_what_its_mode_asks_of_the_machine(self):
         asks = {
@@ -263,6 +259,23 @@ class TestLocalizeAgent:
 
 class _FakeLocalDriver:
     """Stands in for LocalDesktopDriver, whose module cannot even import without a display."""
+
+
+def _shots_under(root: Path, monkeypatch) -> None:
+    """Have `cua`, `desk` and `web` keep every session's screenshots under ``root/<cli>``, by their machine files."""
+    desktop_config = pytest.importorskip("desktop_cli.config")
+    machine = root / "home" / ".config" / "hai-drivers"
+    machine.mkdir(parents=True, exist_ok=True)
+    for cli in ("cua", "web", "desk"):
+        (machine / f"{cli}.toml").write_text(f'shots_root = "{(root / cli).as_posix()}"\n')
+    monkeypatch.setenv("HOME", str(root / "home"))
+    monkeypatch.setattr(desktop_config, "MACHINE_FILE", machine / "desk.toml")
+
+
+def _session_shots(session: str) -> list[Path]:
+    from hai_agents_local import workstation
+
+    return workstation._session_shots({"HOLO_SESSION_ID": session, "CUA_SESSION": session})
 
 
 def _stub_local_driver(monkeypatch):
@@ -1252,10 +1265,10 @@ class TestDriverInterfaces:
         pytest.importorskip("hai_drivers.code_sandbox.local.driver")
         monkeypatch.setenv("HOME", str(tmp_path))
         monkeypatch.chdir(tmp_path)
-        monkeypatch.delenv("CUA_CURSOR", raising=False)
         monkeypatch.setenv("PATH", os.defpath)
         bridge = WorkstationBridge(
             api_key="k",
+            max_image_width=1280,
             environment_variables={
                 "RUN_CONFIG": "/run/config.json",
                 "CUA_SESSION": "other",
@@ -1268,17 +1281,20 @@ class TestDriverInterfaces:
             result, error = bridge._dispatch(
                 "execute",
                 {
-                    "command": "pwd -P; echo $COORDINATE_SYSTEM $CUA_SESSION $WEB_SESSION $CUA_CURSOR $RUN_CONFIG"
-                    " $GIT_EDITOR $GIT_SEQUENCE_EDITOR $GIT_PAGER $PAGER; command -v desk web cua click holotab python3"
+                    "command": "pwd -P; echo $HOLO_SESSION_ID $CUA_SESSION $RUN_CONFIG $GIT_EDITOR $GIT_SEQUENCE_EDITOR"
+                    " $GIT_PAGER $PAGER; desk session get coordinates max_image_width;"
+                    " command -v desk web cua click holotab python3"
                 },
             )
             assert error is None and result["exit_code"] == 0
             out = result["stdout"].split()
             assert out[0] == str((tmp_path / "hai" / bridge.session_id).resolve())
-            assert out[1:6] == ["0-1000", *[bridge.session_id] * 2, "off", "/run/config.json"]
-            assert out[6:10] == ["true", "true", "more", "cat"] and len(out) == 16
+            assert out[1:4] == [*[bridge.session_id] * 2, "/run/config.json"]
+            assert out[4:8] == ["true", "true", "more", "cat"]
+            assert out[8:12] == ["coordinates=0-1000", "(session)", "max_image_width=1280", "(session)"]
+            assert len(out) == 18
             assert not any(
-                os.path.samefile(os.path.dirname(found), sysconfig.get_path("scripts")) for found in out[10:]
+                os.path.samefile(os.path.dirname(found), sysconfig.get_path("scripts")) for found in out[12:]
             )
         finally:
             bridge._driver.close()
@@ -1359,18 +1375,17 @@ class TestDriverInterfaces:
         (tools / "desk").chmod(0o755)
         for name in ("cua", "web"):
             shutil.copy2(tools / "desk", tools / name)
-        (shots / "0001.png").write_text("another session's")
-        monkeypatch.setenv("HOME", str(tmp_path))
+        _shots_under(shots, monkeypatch)
         monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
         monkeypatch.setenv("CALLS", str(calls))
         monkeypatch.setattr(workstation.sysconfig, "get_path", lambda name: str(tools))
-        monkeypatch.setattr(desktop_cli.common, "_shots_root", lambda: shots)
-        monkeypatch.setattr(web_cli.common, "_shots_root", lambda base: shots)
+        monkeypatch.setattr(workstation, "_cua_daemon_listens", lambda environment: True)
         bridge = WorkstationBridge(api_key="k", workspace=str(workspace), sandbox=False)
-        own_shots = web_cli.common.shots_dir({"WEB_SESSION": bridge.session_id})
+        _, own_shots, _ = _session_shots(bridge.session_id)
+        (_session_shots("another-session")[1] / "0001.png").write_text("another session's")
         monkeypatch.setenv("SHOTS", str(own_shots))
         bridge._driver = bridge.create_driver()
-        scratch = workstation._cua({"CUA_SESSION": bridge.session_id}).state()
+        scratch = workstation._cua({"HOLO_SESSION_ID": bridge.session_id}).state()
         try:
             assert bridge._dispatch("execute", {"command": "web shot; echo done > report.txt"})[1] is None
         finally:
@@ -1382,26 +1397,18 @@ class TestDriverInterfaces:
 
         assert (calls / "log").read_text().split("\n")[:-1] == [f"cua end {bridge.session_id}"]
         assert not scratch.exists() and not (own_shots / "0002.png").exists()
-        assert (shots / "0001.png").exists() and (workspace / "report.txt").exists()
+        assert (_session_shots("another-session")[1] / "0001.png").exists() and (workspace / "report.txt").exists()
 
     @pytest.mark.parametrize("tool", ["desk", "web", "holotab"])
     def test_teardown_removes_its_session_images_and_leaves_another_sessions_images(self, tmp_path, monkeypatch, tool):
         pytest.importorskip("hai_drivers.code_sandbox.local.driver")
-        import desktop_cli.common
-        import web_cli.common
         from hai_drivers.web.holotab import commands
 
-        monkeypatch.setattr(desktop_cli.common, "_shots_root", lambda: tmp_path / "desk")
-        monkeypatch.setattr(web_cli.common, "_shots_root", lambda base: tmp_path / "web")
+        _shots_under(tmp_path, monkeypatch)
         monkeypatch.setattr(commands, "holotab_dir", lambda: tmp_path / "holotab")
 
         def image(session):
-            environment = {"CUA_SESSION": session, "WEB_SESSION": session}
-            folder = {
-                "desk": desktop_cli.common.shots_dir(environment),
-                "web": web_cli.common.shots_dir(environment),
-                "holotab": commands.ShotFolder(session).path,
-            }[tool]
+            folder = dict(zip(("desk", "web", "holotab"), _session_shots(session)))[tool]
             folder.mkdir(mode=0o700, parents=True, exist_ok=True)
             shot = folder / "0001.png"
             shot.write_bytes(PNG)
@@ -1518,7 +1525,15 @@ class TestDriverInterfaces:
         (tmp_path / "tmp").symlink_to(tmp_path / "private")
         monkeypatch.setattr(sys, "platform", "darwin")
         monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: subprocess.CompletedProcess(args, 0))
-        environment = {"CUA_SOCKET": str(tmp_path / "tmp" / "cua.sock"), "CUA_SHOTS_DIR": str(tmp_path / "shots")}
+        _shots_under(tmp_path, monkeypatch)
+        monkeypatch.setattr(
+            workstation,
+            "_cua",
+            lambda environment: types.SimpleNamespace(
+                socket=tmp_path / "tmp" / "cua.sock", state=lambda: tmp_path / "state", shots=lambda: tmp_path / "shots"
+            ),
+        )
+        environment = {"HOLO_SESSION_ID": "s"}
         assert workstation._host_cua(environment)["sockets"] == [tmp_path.resolve() / "private" / "cua.sock"]
 
     @pytest.mark.parametrize(
@@ -1762,25 +1777,14 @@ class TestDriverInterfaces:
         srt.parent.mkdir()
         srt.write_text('#!/bin/sh\nexec bash -c "$4"\n')
         srt.chmod(0o755)
-        monkeypatch.setenv("HOME", str(tmp_path))
+        _shots_under(tmp_path, monkeypatch)
         monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
         monkeypatch.setenv("PATH", os.pathsep.join([str(srt.parent), os.defpath]))
-        monkeypatch.setenv("CUA_SHOTS_DIR", str(tmp_path / "cua"))
         monkeypatch.setattr(workstation, "shell_sandbox", shell_sandbox)
         monkeypatch.setattr(workstation, "_host_cua", lambda environment: {})
-        monkeypatch.setattr(desktop_cli.common, "_shots_root", lambda: tmp_path / "desk")
-        monkeypatch.setattr(web_cli.common, "_shots_root", lambda base: tmp_path / "web")
         bridge = WorkstationBridge(api_key="k", workspace=str(tmp_path / "workspace"))
-        environment = {"CUA_SESSION": bridge.session_id, "WEB_SESSION": bridge.session_id}
-        shots = [
-            folder / "0001.png"
-            for folder in (
-                tmp_path / "cua",
-                desktop_cli.common.shots_dir(environment),
-                web_cli.common.shots_dir(environment),
-                ShotFolder(bridge.session_id).path,
-            )
-        ]
+        cua = workstation._cua({"HOME": str(tmp_path / "home"), "HOLO_SESSION_ID": bridge.session_id}).shots()
+        shots = [folder / "0001.png" for folder in (cua, *_session_shots(bridge.session_id))]
         for shot in shots:
             shot.parent.mkdir(parents=True, exist_ok=True)
             shot.write_bytes(PNG)
@@ -1835,7 +1839,7 @@ class TestDriverInterfaces:
             workspace=str(desktop / "hai" / "s"),
             sandbox=str(tmp_path / "none.json"),
             connections=[],
-            environment_variables={"CUA_MAX_IMAGE_DIMENSION": "1920"},
+            max_image_width=1920,
         )
         bridge._driver = bridge.create_driver()
         commands["own rules"] = f"! touch {Path(bridge._starter.name) / 'sandbox.json'} && ! touch {sys.prefix}/escaped"
@@ -2140,7 +2144,7 @@ class TestManager:
             ("bash -lc 'echo hi; text hello'", True),
             ("cua --foreground key cmd+s", True),
             ("cua -q --foreground key cmd+s", True),
-            ("CUA_DELIVERY=foreground cua click 1 2", True),
+            ("cua session set mode=foreground; cua click 1 2", True),
             ("timeout 5 nice -n 5 command /usr/bin/env desk click 1 2", True),
             ("stdbuf -oL caffeinate -i text hi", True),
             ('echo "$(click 1 2)" "`text hi`"', True),

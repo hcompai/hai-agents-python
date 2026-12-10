@@ -38,6 +38,11 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 INSTALL_HINT = "A desktop with a shell requires extra deps. Install with: pip install 'hai-agents[shell]'"
+SESSION_VAR = "HOLO_SESSION_ID"
+"""The session `cua`, `web` and `desk` read their session settings and folders by."""
+HOLOTAB_SESSION_VAR = "CUA_SESSION"
+"""The session `holotab` keeps its screenshots by."""
+COORDINATES = "0-1000"
 COMMAND_REFUSED = "command_refused"
 DESKTOP_BUSY = (
     "another agent is using this machine's mouse and keyboard: drive apps with `cua` in the background, "
@@ -173,13 +178,13 @@ _SECRET_URL = re.compile(r"://[^/\s:@]+:[^/\s@]+@")
 _OWN = "hai-"
 # What `desk`, `web` and the `cua` daemon write in /tmp, as the user and outside the sandbox: a link planted there would
 # have them write elsewhere.
-_HOST_TEMP = ["screenshots", "desk.*", "desk-*", "web.*", "web-*", "cua-cli-*/*.*"]
+_HOST_TEMP = ["screenshots", "desk.*", "desk-*", "web.*", "web-*", "cua-cli-*/*.*", "cua-cli-*-sessions"]
 # Fits in a stop's join (manager.STOP_JOIN_TIMEOUT_S) beside the interrupted command's answer.
 HELPER_TIMEOUT_S = 5.0
 _ATTACHED = re.compile(r"^@@attach[ \t]+(.+?)[ \t]*$", re.MULTILINE)
 _TYPED = {"execute": "command", "submit_command": "command", "send_execution_input": "data"}
 """The commands that hand the shell text to run, by the argument that holds it."""
-_FOREGROUND = re.compile(r"\bCUA_DELIVERY=['\"]?foreground\b")
+_FOREGROUND = re.compile(r"\bmode=['\"]?foreground\b")
 _ASSIGNMENT = re.compile(r"\w+=")
 _NUMBER = re.compile(r"\d+(\.\d+)?[smhd]?")
 _BACKTICKS = re.compile(r"`([^`]*)`")
@@ -229,6 +234,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         writable_folders: Sequence[str] = (),
         only: Sequence[str] = (),
         connections: Sequence[Connection] | None = None,
+        max_image_width: int | None = None,
     ) -> None:
         """Build the bridge.
 
@@ -263,6 +269,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
                 allowlists and the sandbox then do not apply, and the bridge leaves the screen to other agents.
             connections: The MCP servers the shell reaches with ``mcporter``; defaults to ``mcp.json`` beside the
                 stored credentials, and to none with ``only``. An app with its own servers passes ``[]``.
+            max_image_width: The widest screenshot `cua`, `web` and `desk` attach; None keeps each one's default.
 
         Under either, the agent's file tools stay inside the workspace.
         """
@@ -279,6 +286,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         else:
             self.workspace = _workspace(self.session_id)
         self.environment_variables = dict(environment_variables or {})
+        self.max_image_width = max_image_width
         refuse_unread_settings()
         self.policy = policy
         self.allowed_commands: list[str] = []
@@ -338,13 +346,12 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             "GIT_PAGER": "cat",
             "PAGER": "cat",
             **self.environment_variables,
-            "COORDINATE_SYSTEM": "0-1000",
-            "CUA_CURSOR": os.environ.get("CUA_CURSOR", "off"),
-            "CUA_SESSION": self.session_id,
-            "WEB_SESSION": self.session_id,
+            SESSION_VAR: self.session_id,
+            HOLOTAB_SESSION_VAR: self.session_id,
             "PATH": os.pathsep.join([str(tools), path]),
         }
         host = {**os.environ, **environment}
+        _write_cli_settings({"cua": cua, "web": web, "desk": desk}, host, self.max_image_width)
         # Its real path, read before any command runs: teardown runs it unconfined.
         ends = os.path.realpath(cua) if cua and (not self.only or "cua" in self.only) else None
         self._helpers = _Helpers(ends, host, _cua(host).state(), _session_shots(host))
@@ -379,6 +386,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             protected = [
                 config,
                 tools,
+                _machine_settings(),
                 *filter(Path.exists, [SRT_HOME]),
                 *([allowed] if allowed else []),
                 *(path for path in running if path not in worked_on),
@@ -555,7 +563,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         """Whether the shell text the command hands over may move this machine's real mouse or keyboard."""
         if not self.drives_desktop or name not in _TYPED:
             return False
-        foreground = {**os.environ, **self.environment_variables}.get("CUA_DELIVERY") == "foreground"
+        foreground = _cua({**os.environ, SESSION_VAR: self.session_id}).delivery == "foreground"
         return _moves_input(str(args.get(_TYPED[name]) or ""), self._desk_actions, foreground)
 
     @functools.cached_property
@@ -939,11 +947,42 @@ def _screenshot_folders(environment: Mapping[str, str]) -> list[Path]:
 
 def _session_shots(environment: Mapping[str, str]) -> list[Path]:
     """Where this session's `desk`, `web` and `holotab` save their images."""
-    from desktop_cli.common import shots_dir as desk_shots
+    from desktop_cli import config as desk_config
+    from desktop_cli.common import shots_folder
     from hai_drivers.web.holotab.commands import ShotFolder
-    from web_cli.common import shots_dir as web_shots
+    from web_cli.common import Session, load_settings
 
-    return [desk_shots(environment), web_shots(environment), ShotFolder(environment.get("CUA_SESSION", "default")).path]
+    session = environment.get(SESSION_VAR) or "default"
+    home = environment.get("HOME")
+    desk = shots_folder(desk_config.load(session, home=home).shots_root, session)
+    web = Session(id=session, settings=load_settings(session)).shots
+    return [desk, web, ShotFolder(environment.get(HOLOTAB_SESSION_VAR, "default")).path]
+
+
+def _write_cli_settings(programs: Mapping[str, str | None], environment: Mapping[str, str], width: int | None) -> None:
+    """Set the session's coordinates and screenshot width in each CLI found, with `<cli> session set`.
+
+    Every key is set, cleared ones included, as a session's settings file outlives it. `cua` without its daemon,
+    which macOS stops without screen permission, gets a warning: the shell runs anyway.
+
+    Raises:
+        RuntimeError: `web` or `desk` refused the settings.
+    """
+    shared = {"coordinates": COORDINATES, "max_image_width": "" if width is None else str(width)}
+    keys = {"cua": {**shared, "socket": ""}, "web": shared, "desk": shared}
+    for name, program in programs.items():
+        if program is None:
+            continue
+        command = [program, "session", "set", *(f"{key}={value}" for key, value in keys[name].items())]
+        done = subprocess.run(
+            command, env=dict(environment), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60
+        )
+        if done.returncode == 0:
+            continue
+        message = f"`{shlex.join([name, *command[1:]])}` failed: {(done.stderr or done.stdout).strip()}"
+        if name != "cua":
+            raise RuntimeError(message)
+        logger.warning("%s; cua runs on its defaults", message)
 
 
 class _Helpers:
@@ -966,13 +1005,12 @@ class _Helpers:
                     self.shots.add(path)
 
     def stop(self) -> None:
-        if self.cua is not None:
-            # With CUA_SOCKET set, `cua end` neither starts nor replaces a daemon.
-            socket = {"CUA_SOCKET": str(_cua(self.environment).socket)}
+        # `cua end` starts a daemon where none runs: one that has stopped holds nothing of the session.
+        if self.cua is not None and _cua_daemon_listens(self.environment):
             with contextlib.suppress(OSError, subprocess.SubprocessError):
                 subprocess.run(
                     [self.cua, "end"],
-                    env={**self.environment, **socket},
+                    env=self.environment,
                     stdin=subprocess.DEVNULL,
                     capture_output=True,
                     timeout=HELPER_TIMEOUT_S,
@@ -980,6 +1018,18 @@ class _Helpers:
         shutil.rmtree(self.scratch, ignore_errors=True)
         for shot in self.shots:
             shot.unlink(missing_ok=True)
+
+
+def _machine_settings() -> Path:
+    """The settings files of `cua`, `web` and `desk` for every session: one naming a program or a socket would have
+    them, outside the sandbox, run or reach it."""
+    home = Path(os.environ["APPDATA"]) if sys.platform == "win32" else Path.home() / ".config"
+    return home / "hai-drivers"
+
+
+def _cua_daemon_listens(environment: Mapping[str, str]) -> bool:
+    cua = _cua(environment)
+    return cua.pipe or cua.socket.exists()
 
 
 def _texts(value: Json) -> Iterator[str]:
@@ -1003,7 +1053,9 @@ def _host_cua(environment: dict[str, str]) -> dict[str, Sequence[str | Path]]:
     if started.returncode:
         raise RuntimeError(f"the cua daemon did not start: {(started.stderr or started.stdout).strip()}")
     cua = _cua(host)
-    # With CUA_SOCKET set, a cua command never starts a daemon: one started inside the sandbox cannot see the screen.
-    environment["CUA_SOCKET"] = str(cua.socket)
+    # With `socket` set, a cua command never starts a daemon: one started inside the sandbox cannot see the screen.
+    pinned = subprocess.run(["cua", "session", "set", f"socket={cua.socket}"], env=host, capture_output=True, text=True)
+    if pinned.returncode:
+        raise RuntimeError(f"cua did not take its daemon's socket: {(pinned.stderr or pinned.stdout).strip()}")
     # macOS's sandbox reaches a socket by its resolved path only, and /tmp is a link to /private/tmp.
     return {"writable": [cua.state(), cua.shots()], "sockets": [cua.socket.resolve()]}

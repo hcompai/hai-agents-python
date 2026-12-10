@@ -233,11 +233,7 @@ class _Walk:
         session_id = None if self.seed is None else str(uuid.uuid5(uuid.NAMESPACE_URL, seed))
         options: dict[str, Any] = {}
         if bridge_type is WorkstationBridge:
-            width = _read(env, "screenshot_max_width") or DEFAULT_MAX_WIDTH
-            # cua caps the longest side, which is the width on a landscape screen.
-            options["environment_variables"] = {
-                name: str(width) for name in ("WEB_MAX_IMAGE_WIDTH", "CUA_MAX_IMAGE_DIMENSION", "DESK_MAX_IMAGE_WIDTH")
-            }
+            options["max_image_width"] = _read(env, "screenshot_max_width") or DEFAULT_MAX_WIDTH
         if kind == "web":
             options.update(self.shell, only=WEB_ONLY)
         elif bridge_type is WorkstationBridge:
