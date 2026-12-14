@@ -177,8 +177,10 @@ if typing.TYPE_CHECKING:
     from .session_request import SessionRequest
     from .session_request_agent import SessionRequestAgent
     from .session_request_messages import SessionRequestMessages
+    from .session_sharing import SessionSharing
     from .session_status import SessionStatus
     from .session_summary import SessionSummary
+    from .session_viewer_access import SessionViewerAccess
     from .session_visibility import SessionVisibility
     from .share_link import ShareLink
     from .skill import Skill
@@ -407,8 +409,10 @@ _dynamic_imports: typing.Dict[str, str] = {
     "SessionRequest": ".session_request",
     "SessionRequestAgent": ".session_request_agent",
     "SessionRequestMessages": ".session_request_messages",
+    "SessionSharing": ".session_sharing",
     "SessionStatus": ".session_status",
     "SessionSummary": ".session_summary",
+    "SessionViewerAccess": ".session_viewer_access",
     "SessionVisibility": ".session_visibility",
     "ShareLink": ".share_link",
     "Skill": ".skill",
@@ -657,8 +661,10 @@ __all__ = [
     "SessionRequest",
     "SessionRequestAgent",
     "SessionRequestMessages",
+    "SessionSharing",
     "SessionStatus",
     "SessionSummary",
+    "SessionViewerAccess",
     "SessionVisibility",
     "ShareLink",
     "Skill",

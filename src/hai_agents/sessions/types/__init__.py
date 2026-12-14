@@ -9,6 +9,7 @@ if typing.TYPE_CHECKING:
     from .list_session_events_request_sort_item import ListSessionEventsRequestSortItem
     from .list_sessions_request_owner import ListSessionsRequestOwner
     from .list_sessions_request_sort_item import ListSessionsRequestSortItem
+    from .list_shared_sessions_request_sort_item import ListSharedSessionsRequestSortItem
     from .send_session_messages_request_body import (
         SendSessionMessagesRequestBody,
         SendSessionMessagesRequestBody_Batch,
@@ -24,6 +25,7 @@ _dynamic_imports: typing.Dict[str, str] = {
     "ListSessionEventsRequestSortItem": ".list_session_events_request_sort_item",
     "ListSessionsRequestOwner": ".list_sessions_request_owner",
     "ListSessionsRequestSortItem": ".list_sessions_request_sort_item",
+    "ListSharedSessionsRequestSortItem": ".list_shared_sessions_request_sort_item",
     "SendSessionMessagesRequestBody": ".send_session_messages_request_body",
     "SendSessionMessagesRequestBody_Batch": ".send_session_messages_request_body",
     "SendSessionMessagesRequestBody_UserMessage": ".send_session_messages_request_body",
@@ -59,6 +61,7 @@ __all__ = [
     "ListSessionEventsRequestSortItem",
     "ListSessionsRequestOwner",
     "ListSessionsRequestSortItem",
+    "ListSharedSessionsRequestSortItem",
     "SendSessionMessagesRequestBody",
     "SendSessionMessagesRequestBody_Batch",
     "SendSessionMessagesRequestBody_UserMessage",

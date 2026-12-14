@@ -11,6 +11,7 @@ from .dependency_revisions import DependencyRevisions
 from .runner import Runner
 from .session_request import SessionRequest
 from .session_status import SessionStatus
+from .session_viewer_access import SessionViewerAccess
 
 
 class Session(UniversalBaseModel):
@@ -48,6 +49,21 @@ class Session(UniversalBaseModel):
     runner: typing.Optional[Runner] = pydantic.Field(default=None)
     """
     The agent-envs session hosting the agent's environment, as the environment last reported it. Null until the environment starts (a lazy one at the agent's first call to it). Shown to the session's owner and organization only.
+    """
+
+    is_public: typing.Optional[bool] = pydantic.Field(default=None)
+    """
+    Whether anyone with the share link can read the session.
+    """
+
+    shared_with_org: typing.Optional[bool] = pydantic.Field(default=None)
+    """
+    Whether the members of the session's organization can read it from the session's project.
+    """
+
+    viewer_access: typing.Optional[SessionViewerAccess] = pydantic.Field(default=None)
+    """
+    What the caller may do with the session. ``creator``: they created it, and may also change who it is shared with. ``write``: they may send messages, pause, cancel, re-run, flag and give feedback. ``read``: they read it only because it is public or shared with them.
     """
 
     created_at: dt.datetime

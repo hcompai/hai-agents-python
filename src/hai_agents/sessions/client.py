@@ -17,6 +17,7 @@ from ..types.session_probe_verdict import SessionProbeVerdict
 from ..types.session_project import SessionProject
 from ..types.session_request_agent import SessionRequestAgent
 from ..types.session_request_messages import SessionRequestMessages
+from ..types.session_sharing import SessionSharing
 from ..types.session_status import SessionStatus
 from ..types.session_visibility import SessionVisibility
 from ..types.share_link import ShareLink
@@ -25,6 +26,7 @@ from .raw_client import AsyncRawSessionsClient, RawSessionsClient
 from .types.list_session_events_request_sort_item import ListSessionEventsRequestSortItem
 from .types.list_sessions_request_owner import ListSessionsRequestOwner
 from .types.list_sessions_request_sort_item import ListSessionsRequestSortItem
+from .types.list_shared_sessions_request_sort_item import ListSharedSessionsRequestSortItem
 from .types.send_session_messages_request_body import SendSessionMessagesRequestBody
 from .types.send_session_tool_approvals_request_body import SendSessionToolApprovalsRequestBody
 from .types.send_session_tool_results_request_body import SendSessionToolResultsRequestBody
@@ -326,6 +328,133 @@ class SessionsClient:
         client.sessions.get_session_visibility()
         """
         _response = self._raw_client.get_session_visibility(request_options=request_options)
+        return _response.data
+
+    def list_shared_sessions(
+        self,
+        *,
+        page: typing.Optional[int] = None,
+        size: typing.Optional[int] = None,
+        sort: typing.Optional[
+            typing.Union[ListSharedSessionsRequestSortItem, typing.Sequence[ListSharedSessionsRequestSortItem]]
+        ] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> PageSessionSummary:
+        """
+        Sessions other members shared with the caller, alone or with the whole organization; newest first.
+
+        They are read only, and in none of the caller's other session lists.
+
+        Parameters
+        ----------
+        page : typing.Optional[int]
+            Page number (1-based)
+
+        size : typing.Optional[int]
+            Number of items per page
+
+        sort : typing.Optional[typing.Union[ListSharedSessionsRequestSortItem, typing.Sequence[ListSharedSessionsRequestSortItem]]]
+            Sort by field
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        PageSessionSummary
+            Successful Response
+
+        Examples
+        --------
+        from hai_agents import Client
+
+        client = Client(
+            api_key="YOUR_API_KEY",
+        )
+        client.sessions.list_shared_sessions()
+        """
+        _response = self._raw_client.list_shared_sessions(
+            page=page, size=size, sort=sort, request_options=request_options
+        )
+        return _response.data
+
+    def get_session_sharing(
+        self, id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> SessionSharing:
+        """
+        Who the session is shared with. Only its creator can ask.
+
+        Parameters
+        ----------
+        id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        SessionSharing
+            Successful Response
+
+        Examples
+        --------
+        from hai_agents import Client
+
+        client = Client(
+            api_key="YOUR_API_KEY",
+        )
+        client.sessions.get_session_sharing(
+            id="id",
+        )
+        """
+        _response = self._raw_client.get_session_sharing(id, request_options=request_options)
+        return _response.data
+
+    def update_session_sharing(
+        self,
+        id: str,
+        *,
+        shared_with_org: bool,
+        member_ids: typing.Sequence[str],
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> SessionSharing:
+        """
+        Replace who the session is shared with. Only its creator can; those it is shared with can only read it.
+
+        Parameters
+        ----------
+        id : str
+
+        shared_with_org : bool
+            Let the members of the session's organization read it from the session's project.
+
+        member_ids : typing.Sequence[str]
+            The members to share the session with, replacing the current set; the caller's own id is ignored. Only members of the session's organization can use a grant.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        SessionSharing
+            Successful Response
+
+        Examples
+        --------
+        from hai_agents import Client
+
+        client = Client(
+            api_key="YOUR_API_KEY",
+        )
+        client.sessions.update_session_sharing(
+            id="id",
+            shared_with_org=True,
+            member_ids=["member_ids"],
+        )
+        """
+        _response = self._raw_client.update_session_sharing(
+            id, shared_with_org=shared_with_org, member_ids=member_ids, request_options=request_options
+        )
         return _response.data
 
     def get_session_project(
@@ -1421,6 +1550,157 @@ class AsyncSessionsClient:
         asyncio.run(main())
         """
         _response = await self._raw_client.get_session_visibility(request_options=request_options)
+        return _response.data
+
+    async def list_shared_sessions(
+        self,
+        *,
+        page: typing.Optional[int] = None,
+        size: typing.Optional[int] = None,
+        sort: typing.Optional[
+            typing.Union[ListSharedSessionsRequestSortItem, typing.Sequence[ListSharedSessionsRequestSortItem]]
+        ] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> PageSessionSummary:
+        """
+        Sessions other members shared with the caller, alone or with the whole organization; newest first.
+
+        They are read only, and in none of the caller's other session lists.
+
+        Parameters
+        ----------
+        page : typing.Optional[int]
+            Page number (1-based)
+
+        size : typing.Optional[int]
+            Number of items per page
+
+        sort : typing.Optional[typing.Union[ListSharedSessionsRequestSortItem, typing.Sequence[ListSharedSessionsRequestSortItem]]]
+            Sort by field
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        PageSessionSummary
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from hai_agents import AsyncClient
+
+        client = AsyncClient(
+            api_key="YOUR_API_KEY",
+        )
+
+
+        async def main() -> None:
+            await client.sessions.list_shared_sessions()
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.list_shared_sessions(
+            page=page, size=size, sort=sort, request_options=request_options
+        )
+        return _response.data
+
+    async def get_session_sharing(
+        self, id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> SessionSharing:
+        """
+        Who the session is shared with. Only its creator can ask.
+
+        Parameters
+        ----------
+        id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        SessionSharing
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from hai_agents import AsyncClient
+
+        client = AsyncClient(
+            api_key="YOUR_API_KEY",
+        )
+
+
+        async def main() -> None:
+            await client.sessions.get_session_sharing(
+                id="id",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.get_session_sharing(id, request_options=request_options)
+        return _response.data
+
+    async def update_session_sharing(
+        self,
+        id: str,
+        *,
+        shared_with_org: bool,
+        member_ids: typing.Sequence[str],
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> SessionSharing:
+        """
+        Replace who the session is shared with. Only its creator can; those it is shared with can only read it.
+
+        Parameters
+        ----------
+        id : str
+
+        shared_with_org : bool
+            Let the members of the session's organization read it from the session's project.
+
+        member_ids : typing.Sequence[str]
+            The members to share the session with, replacing the current set; the caller's own id is ignored. Only members of the session's organization can use a grant.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        SessionSharing
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from hai_agents import AsyncClient
+
+        client = AsyncClient(
+            api_key="YOUR_API_KEY",
+        )
+
+
+        async def main() -> None:
+            await client.sessions.update_session_sharing(
+                id="id",
+                shared_with_org=True,
+                member_ids=["member_ids"],
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.update_session_sharing(
+            id, shared_with_org=shared_with_org, member_ids=member_ids, request_options=request_options
+        )
         return _response.data
 
     async def get_session_project(
