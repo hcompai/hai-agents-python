@@ -79,6 +79,17 @@ class TestLocalizeAgent:
         _, [bridge], _ = localize_agent(agent, api_key=API_KEY)
         assert (bridge.max_image_width, bridge.environment_variables) == (width, {})
 
+    @pytest.mark.parametrize(
+        ("options", "width"), [({}, 1920), ({"max_image_width": 1280}, 1280), ({"max_image_width": None}, None)]
+    )
+    def test_direct_and_subclassed_workstations_share_the_screenshot_default(self, options, width):
+        class ProductBridge(WorkstationBridge):
+            pass
+
+        for bridge_type in (WorkstationBridge, ProductBridge):
+            bridge = bridge_type(api_key=API_KEY, **options)
+            assert bridge.max_image_width == width
+
     def test_a_shell_desktop_brings_what_its_mode_asks_of_the_machine(self):
         asks = {
             "command_approval": "required",
@@ -1375,7 +1386,7 @@ class TestDriverInterfaces:
         (calls / "log").unlink()
         bridge.teardown()
 
-        width = f"coordinates=0-1000 max_image_width= shots_root={shots.resolve()}"
+        width = f"coordinates=0-1000 max_image_width=1920 shots_root={shots.resolve()}"
         assert settings == [
             f"cua session set {width}/cua socket=",
             f"web session set {width}/web",

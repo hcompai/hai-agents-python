@@ -25,7 +25,7 @@ from hai_agents.client import credentials_path
 from .bridge import LocalBridge, TokenSource
 from .config import machine_allowlist, refuse_unread_settings, shell_sandbox
 from .connections import Connection, connections_path, load_connections
-from .desktop import macos_grant_hint, missing_macos_input_permissions
+from .desktop import DEFAULT_MAX_WIDTH, macos_grant_hint, missing_macos_input_permissions
 from .mcporter import shell_tools
 from .resolver import Resolver
 from .runtime.install import install_pinned
@@ -234,7 +234,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         writable_folders: Sequence[str] = (),
         only: Sequence[str] = (),
         connections: Sequence[Connection] | None = None,
-        max_image_width: int | None = None,
+        max_image_width: int | None = DEFAULT_MAX_WIDTH,
     ) -> None:
         """Build the bridge.
 
@@ -269,7 +269,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
                 allowlists and the sandbox then do not apply, and the bridge leaves the screen to other agents.
             connections: The MCP servers the shell reaches with ``mcporter``; defaults to ``mcp.json`` beside the
                 stored credentials, and to none with ``only``. An app with its own servers passes ``[]``.
-            max_image_width: The widest screenshot `cua`, `web` and `desk` attach; None keeps each one's default.
+            max_image_width: The widest screenshot `cua`, `web` and `desk` attach. Defaults to 1920. Pass None to keep each CLI's default.
 
         Under either, the agent's file tools stay inside the workspace.
         """

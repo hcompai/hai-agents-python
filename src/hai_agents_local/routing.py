@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, Collection, Literal, Mapping, NamedTuple,
 from pydantic import BaseModel
 
 from .bridge import LocalBridge, TokenSource
-from .desktop import DEFAULT_MAX_WIDTH, PyautoguiDesktopBridge
+from .desktop import PyautoguiDesktopBridge
 from .workstation import WorkstationBridge
 
 if TYPE_CHECKING:
@@ -232,8 +232,8 @@ class _Walk:
         seed = f"{self.seed}:{bridge_type.environment_kind}"
         session_id = None if self.seed is None else str(uuid.uuid5(uuid.NAMESPACE_URL, seed))
         options: dict[str, Any] = {}
-        if bridge_type is WorkstationBridge:
-            options["max_image_width"] = _read(env, "screenshot_max_width") or DEFAULT_MAX_WIDTH
+        if bridge_type is WorkstationBridge and (width := _read(env, "screenshot_max_width")):
+            options["max_image_width"] = width
         if kind == "web":
             options.update(self.shell, only=WEB_ONLY)
         elif bridge_type is WorkstationBridge:
