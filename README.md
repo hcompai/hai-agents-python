@@ -405,6 +405,39 @@ The agent's `PATH` is yours behind a folder of the session's own programs, `desk
 it and adds it to `~/.config/hai/allowed-commands`, `n` refuses. From code, read `result.pending_approvals` and answer
 with `session.approve(call_id)` or `session.deny(call_id, message)`.
 
+Host applications can extend the workstation without replacing `create_driver` or importing private helpers:
+
+```python
+from hai_agents_local import SandboxProfile, WorkstationBridge
+
+class AppBridge(WorkstationBridge):
+    def configure_environment(self, environment):
+        # Add the application's command shims or CLI settings here.
+        pass
+
+    def wrap_driver(self, driver):
+        # Return a gate around this driver; forward close() to it.
+        return driver
+
+bridge = AppBridge(
+    api_key=api_key,
+    connections=[],
+    sandbox_profile=SandboxProfile(
+        write_roots=("/path/the/user/picked",),
+        deny_read_paths=("/path/to/app/credentials",),
+        deny_write_paths=("/path/to/app/shims",),
+    ),
+)
+```
+
+`SandboxProfile` adds `read_paths`, `write_paths`, `deny_read_paths` and `deny_write_paths`
+to the machine's existing rules. Optional `write_roots` replaces only the baseline writable
+folders; workspace and driver scratch remain writable. Credential and git denials remain
+in place; extra grants use sandbox-runtime's precedence. The settings file is not modified.
+A profile requires a working sandbox and rejects `sandbox=False` and `only=`. The SDK
+keeps its program checks, helper lifecycle and sandbox setup; a failed driver wrapper
+closes the underlying driver. These hooks are for trusted host code, not agent input.
+
 Every command runs inside Anthropic's [sandbox-runtime](https://github.com/anthropics/sandbox-runtime) where the
 machine has it. It writes the workspace (on macOS also the temporary folders, Downloads, Desktop and Documents),
 reaches code hosts, package registries and docs sites, and denies common credential paths; `desk`, `web` and the

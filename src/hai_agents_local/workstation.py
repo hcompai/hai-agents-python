@@ -29,6 +29,7 @@ from .desktop import DEFAULT_MAX_WIDTH, macos_grant_hint, missing_macos_input_pe
 from .mcporter import shell_tools
 from .resolver import Resolver
 from .runtime.install import install_pinned
+from .sandbox import SandboxProfile
 from .transport import Json, serialize_result
 
 if TYPE_CHECKING:
@@ -235,6 +236,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         only: Sequence[str] = (),
         connections: Sequence[Connection] | None = None,
         max_image_width: int | None = DEFAULT_MAX_WIDTH,
+        sandbox_profile: SandboxProfile | None = None,
     ) -> None:
         """Build the bridge.
 
@@ -270,11 +272,16 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             connections: The MCP servers the shell reaches with ``mcporter``; defaults to ``mcp.json`` beside the
                 stored credentials, and to none with ``only``. An app with its own servers passes ``[]``.
             max_image_width: The widest screenshot `cua`, `web` and `desk` attach. Defaults to 1920. Pass None to keep each CLI's default.
+            sandbox_profile: Machine-owned path rules added to the existing sandbox. Requires confinement,
+                including where the default sandbox would otherwise be unavailable.
 
         Under either, the agent's file tools stay inside the workspace.
         """
         super().__init__(environment_id, api_key=api_key, base_url=base_url, session_id=session_id)
         self.only = tuple(only)
+        if sandbox_profile is not None and (sandbox is False or self.only):
+            raise ValueError("sandbox_profile requires the workstation sandbox, without only= or sandbox=False")
+        self.sandbox_profile = sandbox_profile
         self.drives_desktop = not self.only
         if self.only:
             # `web` reaches Chrome over its debugging socket, outside any sandbox and without the screen.
@@ -293,8 +300,8 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         if require_approval and not policy:
             self.policy, self.allowed_commands = machine_allowlist(), list(allowed_commands)
         self.sandbox = None if sandbox is False else sandbox or shell_sandbox()
-        self.require_sandbox = require_sandbox
-        self._sandbox_asked = bool(sandbox or require_sandbox)
+        self.require_sandbox = require_sandbox or sandbox_profile is not None
+        self._sandbox_asked = bool(sandbox or self.require_sandbox)
         self.allowed_domains, self.writable_folders = list(allowed_domains), list(writable_folders)
         self._starter: tempfile.TemporaryDirectory[str] | None = None
         self._tools: tempfile.TemporaryDirectory[str] | None = None
@@ -351,6 +358,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             HOLOTAB_SESSION_VAR: self.session_id,
             "PATH": os.pathsep.join([str(tools), path]),
         }
+        self.configure_environment(environment)
         host = {**os.environ, **environment}
         self._shots = tempfile.TemporaryDirectory(prefix=f"{_OWN}shots-", dir=_private_temp(self.workspace))
         shots = Path(self._shots.name).resolve()
@@ -415,22 +423,24 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             if settings.exists():
                 rules = f"the rules in {settings}"
                 rules += f", which decide alone: the agent's asks to {' and '.join(asked)} are not added" * bool(asked)
-                if resolver:
-                    rules += f", and reach this machine's MCP servers at {resolver.host}"
+                if resolver or self.sandbox_profile is not None:
+                    if resolver:
+                        rules += f", and reach this machine's MCP servers at {resolver.host}"
                     _refuse_a_guard_in(self.workspace, settings)
                     owned = json.loads(settings.read_text(encoding="utf-8"))
+                    configured = (
+                        _with_resolver(owned, resolver, passed=self.environment_variables) if resolver else owned
+                    )
                     settings = self._starter_settings(
                         config,
-                        _with_resolver(
-                            owned,
-                            resolver,
-                            passed=self.environment_variables,
-                        ),
+                        self.sandbox_profile.apply(configured) if self.sandbox_profile is not None else configured,
                     )
             else:
                 rules = "the built-in rules" + f", and may {' and '.join(asked)} as the agent asks" * bool(asked)
                 rules += f"; a {settings} replaces them"
                 built_in = _starter_sandbox(self.workspace, environment, self.allowed_domains)
+                if self.sandbox_profile is not None:
+                    built_in = self.sandbox_profile.apply(built_in)
                 settings = self._starter_settings(
                     config,
                     (
@@ -443,7 +453,8 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
                         else built_in
                     ),
                 )
-                host["writable"] = [*host.get("writable", []), *map(Path, self.writable_folders)]
+                if self.sandbox_profile is None or self.sandbox_profile.write_roots is None:
+                    host["writable"] = [*host.get("writable", []), *map(Path, self.writable_folders)]
             _refuse_a_guard_in(self.workspace, settings)
             sandbox = SandboxRuntime(settings, protected=protected, program=srt, **host)
             # A warning, so that it shows where nothing sets logging up: `holo`, `holo mcp`, a script.
@@ -452,13 +463,31 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             logger.warning("shell commands run unconfined, as you. %s", SANDBOX_HINT)
         elif not self.only:
             logger.warning("commands run unconfined, as you: no sandbox is on")
-        return LocalCodeSandbox(
+        driver = LocalCodeSandbox(
             str(self.workspace),
             environment_variables=environment,
             policy=policy,
             sandbox=sandbox,
             folders=[scratch, shots, holotab_shots],
         )
+        try:
+            return self.wrap_driver(driver)
+        except BaseException:
+            driver.close()
+            raise
+
+    def configure_environment(self, environment: dict[str, str]) -> None:
+        """Configure this session's shell before helper setup and confinement.
+
+        Override in a trusted host application to add shims or settings. The SDK still
+        owns program checks, sandbox construction, helper startup and teardown.
+        """
+
+    def wrap_driver(self, driver: ManagedCodeSandboxInterface) -> ManagedCodeSandboxInterface:
+        """Wrap the prepared driver, for example to gate commands. The wrapper must
+        forward lifecycle methods, including ``close``, to the supplied driver.
+        """
+        return driver
 
     def teardown(self) -> None:
         helpers, self._helpers = self._helpers, None
