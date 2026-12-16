@@ -3993,6 +3993,46 @@
         }
       }
     },
+    "/api/v2/agents/validate": {
+      "post": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Validate Agent",
+        "description": "Check a proposed agent with the same permissions and reference checks as create.\n\nDoes not write a revision, reserve the name, check uniqueness or start a session.",
+        "operationId": "validate_agent_api_v2_agents_validate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Agent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v2/agents": {
       "post": {
         "tags": [
