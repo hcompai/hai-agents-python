@@ -41,6 +41,98 @@ class AgentsClient:
         """
         return self._raw_client
 
+    def validate_agent(
+        self,
+        *,
+        name: str,
+        description: str,
+        environments: typing.Sequence[AgentEnvironmentsItem],
+        model: typing.Optional[str] = OMIT,
+        reasoning_effort: typing.Optional[AgentReasoningEffort] = OMIT,
+        instructions: typing.Optional[str] = OMIT,
+        subagents: typing.Optional[typing.Sequence[AgentSubagentsItem]] = OMIT,
+        skills: typing.Optional[typing.Sequence[AgentSkillsItem]] = OMIT,
+        answer_format: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
+        tools: typing.Optional[typing.Sequence[ToolDefinition]] = OMIT,
+        memory: typing.Optional[MemoryConfig] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> None:
+        """
+        Check a proposed agent with the same permissions and reference checks as create.
+
+        Does not write a revision, reserve the name, check uniqueness or start a session.
+
+        Parameters
+        ----------
+        name : str
+            Unique name for this agent in your catalog. Format: lowercase ASCII letters, digits and hyphens; must start and end with alphanumeric; max 63 chars per segment; optional single 'org/' namespace prefix (e.g. 'h/web-environment').
+
+        description : str
+            What the agent does. Parent agents read this to decide when to delegate to it.
+
+        environments : typing.Sequence[AgentEnvironmentsItem]
+            Environments the agent runs in. Each entry is a registered environment's id or an inline definition. At most one per kind. Required unless the agent delegates to subagents or uses client-executed custom tools.
+
+        model : typing.Optional[str]
+            Model that serves the agent. Defaults to the platform model if omitted.
+
+        reasoning_effort : typing.Optional[AgentReasoningEffort]
+            How much the model thinks before each step: more is slower and more careful. Null uses the model's default. Models without effort levels only honor 'disabled'.
+
+        instructions : typing.Optional[str]
+            Instructions appended to the agent's system prompt to steer behavior.
+
+        subagents : typing.Optional[typing.Sequence[AgentSubagentsItem]]
+            Agents this one can delegate to. Each entry is a registered agent's name or an inline definition.
+
+        skills : typing.Optional[typing.Sequence[AgentSkillsItem]]
+            Skills the agent can draw on. Each entry is a registered skill's name or an inline definition.
+
+        answer_format : typing.Optional[typing.Dict[str, typing.Any]]
+            JSON Schema the agent's final answer must conform to. Null returns a free-form text answer.
+
+        tools : typing.Optional[typing.Sequence[ToolDefinition]]
+            Custom tools executed by the API client. The agent emits a tool call, pauses, and resumes once the client sends back the matching tool result.
+
+        memory : typing.Optional[MemoryConfig]
+            Persistent memory the agent can save to and recall from across sessions. Off when null.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        None
+
+        Examples
+        --------
+        from hai_agents import Client
+
+        client = Client(
+            api_key="YOUR_API_KEY",
+        )
+        client.agents.validate_agent(
+            name="name",
+            description="description",
+            environments=["environments"],
+        )
+        """
+        _response = self._raw_client.validate_agent(
+            name=name,
+            description=description,
+            environments=environments,
+            model=model,
+            reasoning_effort=reasoning_effort,
+            instructions=instructions,
+            subagents=subagents,
+            skills=skills,
+            answer_format=answer_format,
+            tools=tools,
+            memory=memory,
+            request_options=request_options,
+        )
+        return _response.data
+
     def list_agents(
         self,
         *,
@@ -627,6 +719,106 @@ class AsyncAgentsClient:
         AsyncRawAgentsClient
         """
         return self._raw_client
+
+    async def validate_agent(
+        self,
+        *,
+        name: str,
+        description: str,
+        environments: typing.Sequence[AgentEnvironmentsItem],
+        model: typing.Optional[str] = OMIT,
+        reasoning_effort: typing.Optional[AgentReasoningEffort] = OMIT,
+        instructions: typing.Optional[str] = OMIT,
+        subagents: typing.Optional[typing.Sequence[AgentSubagentsItem]] = OMIT,
+        skills: typing.Optional[typing.Sequence[AgentSkillsItem]] = OMIT,
+        answer_format: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
+        tools: typing.Optional[typing.Sequence[ToolDefinition]] = OMIT,
+        memory: typing.Optional[MemoryConfig] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> None:
+        """
+        Check a proposed agent with the same permissions and reference checks as create.
+
+        Does not write a revision, reserve the name, check uniqueness or start a session.
+
+        Parameters
+        ----------
+        name : str
+            Unique name for this agent in your catalog. Format: lowercase ASCII letters, digits and hyphens; must start and end with alphanumeric; max 63 chars per segment; optional single 'org/' namespace prefix (e.g. 'h/web-environment').
+
+        description : str
+            What the agent does. Parent agents read this to decide when to delegate to it.
+
+        environments : typing.Sequence[AgentEnvironmentsItem]
+            Environments the agent runs in. Each entry is a registered environment's id or an inline definition. At most one per kind. Required unless the agent delegates to subagents or uses client-executed custom tools.
+
+        model : typing.Optional[str]
+            Model that serves the agent. Defaults to the platform model if omitted.
+
+        reasoning_effort : typing.Optional[AgentReasoningEffort]
+            How much the model thinks before each step: more is slower and more careful. Null uses the model's default. Models without effort levels only honor 'disabled'.
+
+        instructions : typing.Optional[str]
+            Instructions appended to the agent's system prompt to steer behavior.
+
+        subagents : typing.Optional[typing.Sequence[AgentSubagentsItem]]
+            Agents this one can delegate to. Each entry is a registered agent's name or an inline definition.
+
+        skills : typing.Optional[typing.Sequence[AgentSkillsItem]]
+            Skills the agent can draw on. Each entry is a registered skill's name or an inline definition.
+
+        answer_format : typing.Optional[typing.Dict[str, typing.Any]]
+            JSON Schema the agent's final answer must conform to. Null returns a free-form text answer.
+
+        tools : typing.Optional[typing.Sequence[ToolDefinition]]
+            Custom tools executed by the API client. The agent emits a tool call, pauses, and resumes once the client sends back the matching tool result.
+
+        memory : typing.Optional[MemoryConfig]
+            Persistent memory the agent can save to and recall from across sessions. Off when null.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        None
+
+        Examples
+        --------
+        import asyncio
+
+        from hai_agents import AsyncClient
+
+        client = AsyncClient(
+            api_key="YOUR_API_KEY",
+        )
+
+
+        async def main() -> None:
+            await client.agents.validate_agent(
+                name="name",
+                description="description",
+                environments=["environments"],
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.validate_agent(
+            name=name,
+            description=description,
+            environments=environments,
+            model=model,
+            reasoning_effort=reasoning_effort,
+            instructions=instructions,
+            subagents=subagents,
+            skills=skills,
+            answer_format=answer_format,
+            tools=tools,
+            memory=memory,
+            request_options=request_options,
+        )
+        return _response.data
 
     async def list_agents(
         self,
