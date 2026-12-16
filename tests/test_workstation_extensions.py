@@ -128,3 +128,27 @@ def test_failed_wrapper_closes_the_created_driver(tmp_path, monkeypatch):
         assert len(made) == 1 and made[0].closed
     finally:
         bridge.teardown()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows reads machine settings from APPDATA")
+def test_input_lock_follows_the_configured_session_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    session_home = tmp_path / "session"
+    settings = session_home / ".config" / "hai-drivers" / "cua.toml"
+    settings.parent.mkdir(parents=True)
+    settings.write_text('mode = "foreground"\n')
+
+    class Host(WorkstationBridge):
+        def configure_environment(self, environment):
+            environment["HOME"] = str(session_home)
+
+    bridge = Host(api_key="k", connections=[], workspace=str(tmp_path / "work"), sandbox=False)
+    driver = bridge.create_driver()
+    try:
+        args = {"command": "cua click 10 20"}
+        assert bridge._moves_input("submit_command", args)
+        settings.write_text('mode = "background"\n')
+        assert not bridge._moves_input("submit_command", args)
+    finally:
+        driver.close()
+        bridge.teardown()
