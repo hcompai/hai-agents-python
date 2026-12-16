@@ -536,6 +536,212 @@
         ]
       }
     },
+    "/api/v2/sessions/shared": {
+      "get": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "List Shared Sessions",
+        "description": "Sessions other members shared with the caller, alone or with the whole organization; newest first.\n\nThey are read only, and in none of the caller's other session lists.",
+        "operationId": "list_shared_sessions_api_v2_sessions_shared_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Page number (1-based)",
+              "default": 1,
+              "title": "Page"
+            },
+            "description": "Page number (1-based)"
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "Number of items per page",
+              "default": 10,
+              "title": "Size"
+            },
+            "description": "Number of items per page"
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "created_at",
+                      "-created_at"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Sort by field",
+              "default": [
+                "-created_at"
+              ],
+              "title": "Sort"
+            },
+            "description": "Sort by field"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_SessionSummary_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/sessions/{id}/sharing": {
+      "get": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Get Session Sharing",
+        "description": "Who the session is shared with. Only its creator can ask.",
+        "operationId": "get_session_sharing_api_v2_sessions__id__sharing_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionSharing"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Session not found."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Update Session Sharing",
+        "description": "Replace who the session is shared with. Only its creator can; those it is shared with can only read it.",
+        "operationId": "update_session_sharing_api_v2_sessions__id__sharing_put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSessionSharing"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionSharing"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Session not found."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v2/sessions/{id}/project": {
       "get": {
         "tags": [
@@ -11777,6 +11983,29 @@
             ],
             "description": "The agent-envs session hosting the agent's environment, as the environment last reported it. Null until the environment starts (a lazy one at the agent's first call to it). Shown to the session's owner and organization only."
           },
+          "is_public": {
+            "type": "boolean",
+            "title": "Is Public",
+            "description": "Whether anyone with the share link can read the session.",
+            "default": false
+          },
+          "shared_with_org": {
+            "type": "boolean",
+            "title": "Shared With Org",
+            "description": "Whether the members of the session's organization can read it from the session's project.",
+            "default": false
+          },
+          "viewer_access": {
+            "type": "string",
+            "enum": [
+              "creator",
+              "write",
+              "read"
+            ],
+            "title": "Viewer Access",
+            "description": "What the caller may do with the session. ``creator``: they created it, and may also change who it is shared with. ``write``: they may send messages, pause, cancel, re-run, flag and give feedback. ``read``: they read it only because it is public or shared with them.",
+            "default": "read"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -12314,6 +12543,38 @@
         ],
         "title": "SessionRequest",
         "description": "``POST /api/v2/sessions`` body."
+      },
+      "SessionSharing": {
+        "properties": {
+          "is_public": {
+            "type": "boolean",
+            "title": "Is Public",
+            "description": "Whether anyone with the share link can read the session."
+          },
+          "shared_with_org": {
+            "type": "boolean",
+            "title": "Shared With Org",
+            "description": "Whether the members of the session's organization can read it from the session's project."
+          },
+          "member_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Member Ids",
+            "description": "The members the session is shared with, who can read it from any project of the organization."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "is_public",
+          "shared_with_org",
+          "member_ids"
+        ],
+        "title": "SessionSharing",
+        "description": "Who may read a session besides those who see it anyway. Only its creator reads or changes this."
       },
       "SessionStatus": {
         "properties": {
@@ -13344,6 +13605,33 @@
         "type": "object",
         "title": "UpdateSchedule",
         "description": "Partial update; omit a field to leave it unchanged."
+      },
+      "UpdateSessionSharing": {
+        "properties": {
+          "shared_with_org": {
+            "type": "boolean",
+            "title": "Shared With Org",
+            "description": "Let the members of the session's organization read it from the session's project."
+          },
+          "member_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Member Ids",
+            "description": "The members to share the session with, replacing the current set; the caller's own id is ignored. Only members of the session's organization can use a grant."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "shared_with_org",
+          "member_ids"
+        ],
+        "title": "UpdateSessionSharing",
+        "description": "Replace who a session is shared with. Sharing is read only: it never lets anyone message or change the session.\n\nThe public share link is set apart, by ``POST`` and ``DELETE /sessions/{id}/share``."
       },
       "UpdateWebhook": {
         "properties": {
