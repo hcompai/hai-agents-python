@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import hashlib
+import importlib.util
 import json
 import logging
 import os
@@ -78,6 +79,17 @@ class TestLocalizeAgent:
         agent = {"name": "x", "environments": [{"kind": "desktop", "mode": {"type": "shell"}, **spec}]}
         _, [bridge], _ = localize_agent(agent, api_key=API_KEY)
         assert (bridge.max_image_width, bridge.environment_variables) == (width, {})
+
+    @pytest.mark.parametrize(
+        ("options", "width"), [({}, 1920), ({"max_image_width": 1280}, 1280), ({"max_image_width": None}, None)]
+    )
+    def test_direct_and_subclassed_workstations_share_the_screenshot_default(self, options, width):
+        class ProductBridge(WorkstationBridge):
+            pass
+
+        for bridge_type in (WorkstationBridge, ProductBridge):
+            bridge = bridge_type(api_key=API_KEY, **options)
+            assert bridge.max_image_width == width
 
     def test_a_shell_desktop_brings_what_its_mode_asks_of_the_machine(self):
         asks = {
@@ -1375,7 +1387,7 @@ class TestDriverInterfaces:
         (calls / "log").unlink()
         bridge.teardown()
 
-        width = f"coordinates=0-1000 max_image_width= shots_root={shots.resolve()}"
+        width = f"coordinates=0-1000 max_image_width=1920 shots_root={shots.resolve()}"
         assert settings == [
             f"cua session set {width}/cua socket=",
             f"web session set {width}/web",
@@ -1677,7 +1689,11 @@ class TestDriverInterfaces:
         assert {"~/Library/Keychains", "~/.npmrc", str(settings.parent)} < set(built_in["filesystem"]["denyRead"])
         assert not built_in["filesystem"]["allowGitConfig"]
         assert built_in["network"]["allowedDomains"] == workstation.STARTER_DOMAINS
-        assert built_in["network"]["allowUnixSockets"] == [str(Path("/tmp/cua.sock").resolve())]
+        sockets = [str(Path("/tmp/cua.sock").resolve())]
+        if importlib.util.find_spec("hai_drivers.code_sandbox.approval") is not None:
+            # Drivers with in-command approvals also allow their own listener directory.
+            sockets.append(str((tmp_path / ".hai" / "approvals").resolve()))
+        assert built_in["network"]["allowUnixSockets"] == sockets
         unset = {variable["name"] for variable in built_in["credentials"]["envVars"]}
         assert "SOME_API_KEY" in unset and not unset & {"PASSED_TOKEN", "PATH", "HOME"}
 
