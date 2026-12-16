@@ -596,8 +596,10 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         """Whether the shell text the command hands over may move this machine's real mouse or keyboard."""
         if not self.drives_desktop or name not in _TYPED:
             return False
-        foreground = _cua({**os.environ, SESSION_VAR: self.session_id}).delivery == "foreground"
-        return _moves_input(str(args.get(_TYPED[name]) or ""), self._desk_actions, foreground)
+        # Read the current mode from the same settings files as this session's CLI.
+        helpers = self._helpers
+        env = helpers.environment if helpers is not None else {**os.environ, SESSION_VAR: self.session_id}
+        return _moves_input(str(args.get(_TYPED[name]) or ""), self._desk_actions, _cua(env).delivery == "foreground")
 
     @functools.cached_property
     def _desk_actions(self) -> frozenset[str]:

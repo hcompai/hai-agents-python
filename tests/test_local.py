@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import hashlib
+import importlib.util
 import json
 import logging
 import os
@@ -1677,7 +1678,11 @@ class TestDriverInterfaces:
         assert {"~/Library/Keychains", "~/.npmrc", str(settings.parent)} < set(built_in["filesystem"]["denyRead"])
         assert not built_in["filesystem"]["allowGitConfig"]
         assert built_in["network"]["allowedDomains"] == workstation.STARTER_DOMAINS
-        assert built_in["network"]["allowUnixSockets"] == [str(Path("/tmp/cua.sock").resolve())]
+        sockets = [str(Path("/tmp/cua.sock").resolve())]
+        if importlib.util.find_spec("hai_drivers.code_sandbox.approval") is not None:
+            # Drivers with in-command approvals also allow their own listener directory.
+            sockets.append(str((tmp_path / ".hai" / "approvals").resolve()))
+        assert built_in["network"]["allowUnixSockets"] == sockets
         unset = {variable["name"] for variable in built_in["credentials"]["envVars"]}
         assert "SOME_API_KEY" in unset and not unset & {"PASSED_TOKEN", "PATH", "HOME"}
 
