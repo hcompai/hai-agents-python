@@ -1,4 +1,4 @@
-"""Shell desktop bridge: the agent's shell runs here and drives this machine with the desk, cua, web and holotab CLIs."""
+"""Shell desktop bridge: the agent's shell runs here and drives this machine with the desk, cua and web CLIs."""
 
 from __future__ import annotations
 
@@ -41,8 +41,6 @@ logger = logging.getLogger(__name__)
 INSTALL_HINT = "A desktop with a shell requires extra deps. Install with: pip install 'hai-agents[shell]'"
 SESSION_VAR = "HOLO_SESSION_ID"
 """The session `cua`, `web` and `desk` read their session settings and folders by."""
-HOLOTAB_SESSION_VAR = "CUA_SESSION"
-"""The session `holotab` keeps its screenshots by."""
 COORDINATES = "0-1000"
 COMMAND_REFUSED = "command_refused"
 DESKTOP_BUSY = (
@@ -182,7 +180,6 @@ _OWN = "hai-"
 _HOST_TEMP = ["screenshots", "desk.*", "desk-*", "web.*", "web-*", "cua-cli-*/*.*", "cua-cli-*-sessions"]
 # Fits in a stop's join (manager.STOP_JOIN_TIMEOUT_S) beside the interrupted command's answer.
 HELPER_TIMEOUT_S = 5.0
-_ATTACHED = re.compile(r"^@@attach[ \t]+(.+?)[ \t]*$", re.MULTILINE)
 _TYPED = {"execute": "command", "submit_command": "command", "send_execution_input": "data"}
 """The commands that hand the shell text to run, by the argument that holds it."""
 _FOREGROUND = re.compile(r"\bmode=['\"]?foreground\b")
@@ -340,12 +337,12 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         if desk is None:
             raise ImportError(INSTALL_HINT)
         beside = os.pathsep.join([os.path.dirname(desk), path])
-        cua, web, rg, holotab = (shutil.which(cli, path=beside) for cli in ("cua", "web", "rg", "holotab"))
+        cua, web, rg = (shutil.which(cli, path=beside) for cli in ("cua", "web", "rg"))
         # A file on Windows only: the bash beside `git`, which is looked up there in the current folder first.
         shell = [bash()] if os.path.dirname(bash()) else []
-        programs = [desk, cua, web, holotab, *shell]
+        programs = [desk, cua, web, *shell]
         _refuse_what_runs_the_session(self.workspace, shell)
-        tools = self._shell_programs(desk=desk, cua=cua, web=web, rg=rg, holotab=holotab)
+        tools = self._shell_programs(desk=desk, cua=cua, web=web, rg=rg)
         logger.info("workstation workspace: %s", self.workspace)
         environment = {
             # The agent has no terminal: an editor or a pager would wait for it until the command times out.
@@ -355,7 +352,6 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             "PAGER": "cat",
             **self.environment_variables,
             SESSION_VAR: self.session_id,
-            HOLOTAB_SESSION_VAR: self.session_id,
             "PATH": os.pathsep.join([str(tools), path]),
         }
         self.configure_environment(environment)
@@ -365,8 +361,8 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         _write_cli_settings({"cua": cua, "web": web, "desk": desk}, host, self.max_image_width, shots)
         # Its real path, read before any command runs: teardown runs it unconfined.
         ends = os.path.realpath(cua) if cua and (not self.only or "cua" in self.only) else None
-        scratch, holotab_shots = _cua(host).state(), _holotab_shots(host)
-        self._helpers = _Helpers(ends, host, [scratch, *_settings_folders(host)], [holotab_shots])
+        scratch = _cua(host).state()
+        self._helpers = _Helpers(ends, host, [scratch, *_settings_folders(host)])
         resolver = self._serve_connections(environment)
         policy: CommandPolicy | None = None
         allowed: Path | None = None
@@ -407,14 +403,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
                 _refuse_a_guard_in(self.workspace, guard)
             host = _host_cua(environment)
             # `web` and `desk` keep their daemon's socket in /tmp, and `web` reads Chrome's profile: the rules close both.
-            # `holotab` keeps its daemon under ~/.hai/holotab and registers its host in Chrome's profile.
-            host["outside"] = [
-                *host.get("outside", []),
-                "web",
-                "desk",
-                *_desk_aliases(),
-                *(["holotab"] if holotab else []),
-            ]
+            host["outside"] = [*host.get("outside", []), "web", "desk", *_desk_aliases()]
             asked = [
                 f"{does} {', '.join(what)}"
                 for does, what in (("reach", self.allowed_domains), ("write", self.writable_folders))
@@ -468,7 +457,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             environment_variables=environment,
             policy=policy,
             sandbox=sandbox,
-            folders=[scratch, shots, holotab_shots],
+            folders=[scratch, shots],
         )
         try:
             return self.wrap_driver(driver)
@@ -588,8 +577,6 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         finally:
             if moves:
                 self._desktop.release_after(CLAIM_IDLE_S)
-        if (helpers := self._helpers) is not None:
-            helpers.saw(result)
         return result, error
 
     def _moves_input(self, name: str, args: Mapping[str, Any]) -> bool:
@@ -974,13 +961,6 @@ def _desk_aliases() -> list[str]:
     return sorted(COMMANDS.keys() - DESK_ONLY)
 
 
-def _holotab_shots(environment: Mapping[str, str]) -> Path:
-    """Where this session's `holotab` saves its images."""
-    from hai_drivers.web.holotab.commands import ShotFolder
-
-    return ShotFolder(environment.get(HOLOTAB_SESSION_VAR, "default")).path
-
-
 def _settings_folders(environment: Mapping[str, str]) -> list[Path]:
     """The folders of this session's `cua`, `web` and `desk` settings files, which outlive the session."""
     from desktop_cli.config import session_file as desk_settings
@@ -1019,26 +999,14 @@ def _write_cli_settings(
 
 
 class _Helpers:
-    """What a session leaves on this machine beside its workspace, removed at its end: its `cua` session, its CLI
-    settings and its images.
+    """What a session leaves on this machine beside its workspace, removed at its end: its `cua` session, its `cua`
+    state and its CLI settings.
 
     The `cua`, `desk` and `web` daemons serve every session of this user, so they stay; `desk` and `web` exit when idle.
     """
 
-    def __init__(
-        self, cua: str | None, environment: Mapping[str, str], scratch: Iterable[Path], folders: Iterable[Path]
-    ) -> None:
+    def __init__(self, cua: str | None, environment: Mapping[str, str], scratch: Iterable[Path]) -> None:
         self.cua, self.environment, self.scratch = cua, dict(environment), list(scratch)
-        self.folders = {folder.resolve() for folder in folders}
-        self.shots: set[Path] = set()
-
-    def saw(self, result: Json) -> None:
-        """Note the images ``result`` attaches from this session's folders."""
-        for text in _texts(result):
-            for printed in _ATTACHED.findall(text):
-                path = Path(printed)
-                if path.is_absolute() and path.parent.resolve() in self.folders:
-                    self.shots.add(path)
 
     def stop(self) -> None:
         if self.cua is not None:
@@ -1052,8 +1020,6 @@ class _Helpers:
                 )
         for folder in self.scratch:
             shutil.rmtree(folder, ignore_errors=True)
-        for shot in self.shots:
-            shot.unlink(missing_ok=True)
 
 
 def _machine_settings() -> Path:
@@ -1061,17 +1027,6 @@ def _machine_settings() -> Path:
     them, outside the sandbox, run or reach it."""
     home = Path(os.environ["APPDATA"]) if sys.platform == "win32" else Path.home() / ".config"
     return home / "hai-drivers"
-
-
-def _texts(value: Json) -> Iterator[str]:
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, dict):
-        for item in value.values():
-            yield from _texts(item)
-    elif isinstance(value, list):
-        for item in value:
-            yield from _texts(item)
 
 
 def _host_cua(environment: dict[str, str]) -> dict[str, Sequence[str | Path]]:

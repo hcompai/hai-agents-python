@@ -1255,7 +1255,6 @@ class TestDriverInterfaces:
             max_image_width=1280,
             environment_variables={
                 "RUN_CONFIG": "/run/config.json",
-                "CUA_SESSION": "other",
                 "PATH": "/nowhere",
                 "GIT_PAGER": "more",
             },
@@ -1265,20 +1264,20 @@ class TestDriverInterfaces:
             result, error = bridge._dispatch(
                 "execute",
                 {
-                    "command": "pwd -P; echo $HOLO_SESSION_ID $CUA_SESSION $RUN_CONFIG $GIT_EDITOR $GIT_SEQUENCE_EDITOR"
+                    "command": "pwd -P; echo $HOLO_SESSION_ID $RUN_CONFIG $GIT_EDITOR $GIT_SEQUENCE_EDITOR"
                     " $GIT_PAGER $PAGER; desk session get coordinates max_image_width;"
-                    " command -v desk web cua click holotab python3"
+                    " command -v desk web cua click python3"
                 },
             )
             assert error is None and result["exit_code"] == 0
             out = result["stdout"].split()
             assert out[0] == str((tmp_path / "hai" / bridge.session_id).resolve())
-            assert out[1:4] == [*[bridge.session_id] * 2, "/run/config.json"]
-            assert out[4:8] == ["true", "true", "more", "cat"]
-            assert out[8:12] == ["coordinates=0-1000", "(session)", "max_image_width=1280", "(session)"]
-            assert len(out) == 18
+            assert out[1:3] == [bridge.session_id, "/run/config.json"]
+            assert out[3:7] == ["true", "true", "more", "cat"]
+            assert out[7:11] == ["coordinates=0-1000", "(session)", "max_image_width=1280", "(session)"]
+            assert len(out) == 16
             assert not any(
-                os.path.samefile(os.path.dirname(found), sysconfig.get_path("scripts")) for found in out[12:]
+                os.path.samefile(os.path.dirname(found), sysconfig.get_path("scripts")) for found in out[11:]
             )
         finally:
             bridge._driver.close()
@@ -1386,19 +1385,16 @@ class TestDriverInterfaces:
         assert not scratch.exists() and not shots.exists() and (workspace / "report.txt").exists()
         assert not any(folder.exists() for folder in written)
 
-    @pytest.mark.parametrize("tool", ["desk", "web", "holotab"])
+    @pytest.mark.parametrize("tool", ["desk", "web"])
     def test_teardown_removes_its_session_images_and_leaves_another_sessions_images(self, tmp_path, monkeypatch, tool):
         pytest.importorskip("hai_drivers.code_sandbox.local.driver")
-        from hai_drivers.web.holotab import commands
-
         from hai_agents_local import workstation
 
-        monkeypatch.setattr(commands, "holotab_dir", lambda: tmp_path / "holotab")
         monkeypatch.setattr(workstation, "_write_cli_settings", lambda *args: None)
         folders: dict[str, Path] = {}
 
         def image(session):
-            folder = folders.get(session) or commands.ShotFolder(session).path
+            folder = folders[session]
             folder.mkdir(mode=0o700, parents=True, exist_ok=True)
             shot = folder / "0001.png"
             shot.write_bytes(PNG)
@@ -1407,9 +1403,8 @@ class TestDriverInterfaces:
         bridge = WorkstationBridge(api_key="k", workspace=str(tmp_path / "workspace"), sandbox=False)
         bridge._driver = bridge.create_driver()
         bridge._helpers.cua = None
-        if tool != "holotab":
-            folders[bridge.session_id] = Path(bridge._shots.name) / tool / bridge.session_id
-            folders["another-session"] = tmp_path / tool / "another-session"
+        folders[bridge.session_id] = Path(bridge._shots.name) / tool / bridge.session_id
+        folders["another-session"] = tmp_path / tool / "another-session"
         own, other = image(bridge.session_id), image("another-session")
         try:
             result, error = bridge._dispatch(
@@ -1714,9 +1709,7 @@ class TestDriverInterfaces:
         assert str(tmp_path / ".config" / "hai") in json.loads(rules.read_text())["filesystem"]["denyWrite"]
 
     @pytest.mark.skipif(os.name == "nt", reason="the stand-in srt is a shell script")
-    def test_workstation_runs_a_command_made_only_of_web_desk_or_holotab_outside_the_sandbox(
-        self, tmp_path, monkeypatch
-    ):
+    def test_workstation_runs_a_command_made_only_of_web_or_desk_outside_the_sandbox(self, tmp_path, monkeypatch):
         pytest.importorskip("hai_drivers.code_sandbox.local.sandbox_runtime")
         from hai_agents_local import workstation
 
@@ -1735,36 +1728,13 @@ class TestDriverInterfaces:
             assert driver.execute("web --version | cat").success
             assert driver.execute("desk --help").success
             assert driver.execute("click --help").stdout.startswith("usage: desk click")
-            assert driver.execute("holotab help").success
         ran = confined.read_text()
         assert "web --version | cat" in ran
-        assert not any(outside in ran for outside in ("web --help", "desk --help", "click --help", "holotab help"))
+        assert not any(outside in ran for outside in ("web --help", "desk --help", "click --help"))
 
     @pytest.mark.skipif(os.name == "nt", reason="the stand-in srt is a shell script")
-    def test_workstation_starts_its_sandbox_without_holotab(self, tmp_path, monkeypatch):
+    def test_a_screenshot_cua_desk_or_web_saves_reaches_the_agent(self, tmp_path, monkeypatch):
         pytest.importorskip("hai_drivers.code_sandbox.local.sandbox_runtime")
-        from hai_agents_local import workstation
-
-        srt = tmp_path / "bin" / "srt"
-        srt.parent.mkdir()
-        srt.write_text('#!/bin/sh\nexec bash -c "$4"\n')
-        srt.chmod(0o755)
-        which = shutil.which
-        monkeypatch.setattr(shutil, "which", lambda name, **kw: None if name == "holotab" else which(name, **kw))
-        monkeypatch.setenv("HOME", str(tmp_path))
-        monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
-        monkeypatch.setenv("PATH", os.pathsep.join([str(srt.parent), os.defpath]))
-        monkeypatch.setattr(workstation, "shell_sandbox", shell_sandbox)
-        monkeypatch.setattr(workstation, "_host_cua", lambda environment: {})
-        bridge = WorkstationBridge(api_key="k", workspace=str(tmp_path / "workspace"))
-        with bridge.create_driver() as driver:
-            assert driver.execute("desk --help").success
-
-    @pytest.mark.skipif(os.name == "nt", reason="the stand-in srt is a shell script")
-    def test_a_screenshot_cua_desk_web_or_holotab_saves_reaches_the_agent(self, tmp_path, monkeypatch):
-        pytest.importorskip("hai_drivers.code_sandbox.local.sandbox_runtime")
-        from hai_drivers.web.holotab.commands import ShotFolder
-
         from hai_agents_local import workstation
 
         srt = tmp_path / "bin" / "srt"
@@ -1781,9 +1751,7 @@ class TestDriverInterfaces:
         with bridge.create_driver() as driver:
             own = Path(bridge._shots.name)
             cua = workstation._cua({"HOLO_SESSION_ID": bridge.session_id}).state()
-            shots = [
-                folder / "0001.png" for folder in (cua, own / "cua", own / "web", ShotFolder(bridge.session_id).path)
-            ]
+            shots = [folder / "0001.png" for folder in (cua, own / "cua", own / "web")]
             for shot in shots:
                 shot.parent.mkdir(parents=True, exist_ok=True)
                 shot.write_bytes(PNG)
