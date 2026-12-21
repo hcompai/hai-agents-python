@@ -152,3 +152,59 @@ def test_input_lock_follows_the_configured_session_home(tmp_path, monkeypatch):
     finally:
         driver.close()
         bridge.teardown()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the stand-in srt is a shell script")
+@pytest.mark.parametrize("owned", [True, False])
+def test_project_folders_are_working_directories_but_file_exceptions_are_not(tmp_path, monkeypatch, owned):
+    from hai_drivers.code_sandbox.interface import CodeSandboxRequestError
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(workstation, "_host_cua", lambda environment: {})
+    srt = tmp_path / "srt"
+    srt.write_text('#!/bin/sh\nSRT_SETTINGS="$2" exec bash -c "$4"\n')
+    srt.chmod(0o755)
+    monkeypatch.setattr(WorkstationBridge, "_sandbox_runtime", lambda self: str(srt))
+    settings = tmp_path / "machine.json"
+    if owned:
+        settings.write_text(json.dumps(workstation._starter_sandbox(tmp_path / "workspace", {})))
+    project, extra = tmp_path / "project", tmp_path / "extra"
+    project.mkdir()
+    extra.mkdir()
+    bridge = WorkstationBridge(
+        api_key="k",
+        connections=[],
+        workspace=str(tmp_path / "workspace"),
+        sandbox=str(settings),
+        sandbox_profile=SandboxProfile(write_roots=(str(project),), write_paths=(str(extra),)),
+    )
+    try:
+        with bridge.create_driver() as driver:
+            result = driver.execute("pwd", cwd=str(project))
+            assert result.exit_code == 0 and Path(result.stdout.strip()).samefile(project)
+            with pytest.raises(CodeSandboxRequestError):
+                driver.execute("pwd", cwd=str(extra))
+    finally:
+        bridge.teardown()
+
+
+def test_profile_limits_working_directories_to_existing_literal_roots(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    exception = tmp_path / "scratch"
+    exception.mkdir()
+    profile = SandboxProfile(
+        write_roots=(str(project), str(tmp_path / "missing"), str(tmp_path / "*"), "."),
+        write_paths=(str(exception),),
+    )
+    assert profile._working_directories() == (project.resolve(),)
+    assert SandboxProfile(write_roots=())._working_directories() == ()
+
+
+def test_mac_starter_protects_project_settings_outside_the_default_folders(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    project = tmp_path / "project"
+    project.mkdir()
+    _, denied = workstation._macos_folders(tmp_path / "workspace", {}, [project])
+    for name in (".git", ".idea", ".vscode"):
+        assert str(project / "**" / name) in denied

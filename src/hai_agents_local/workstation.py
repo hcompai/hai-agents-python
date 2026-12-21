@@ -406,6 +406,9 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             for guard in protected:
                 _refuse_a_guard_in(self.workspace, guard)
             host = _host_cua(environment)
+            projects = self.sandbox_profile._working_directories() if self.sandbox_profile else ()
+            if projects:
+                host["working_directories"] = projects
             # `web` and `desk` keep their daemon's socket in /tmp, and `web` reads Chrome's profile: the rules close both.
             # `holotab` keeps its daemon under ~/.hai/holotab and registers its host in Chrome's profile.
             host["outside"] = [
@@ -438,7 +441,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             else:
                 rules = "the built-in rules" + f", and may {' and '.join(asked)} as the agent asks" * bool(asked)
                 rules += f"; a {settings} replaces them"
-                built_in = _starter_sandbox(self.workspace, environment, self.allowed_domains)
+                built_in = _starter_sandbox(self.workspace, environment, self.allowed_domains, projects)
                 if self.sandbox_profile is not None:
                     built_in = self.sandbox_profile.apply(built_in)
                 settings = self._starter_settings(
@@ -859,7 +862,9 @@ def _with_resolver(
     return {**rules, "network": network, "filesystem": filesystem, "credentials": credentials}
 
 
-def _starter_sandbox(workspace: Path, passed: Mapping[str, str], domains: Sequence[str] = ()) -> dict[str, object]:
+def _starter_sandbox(
+    workspace: Path, passed: Mapping[str, str], domains: Sequence[str] = (), projects: Sequence[Path] = ()
+) -> dict[str, object]:
     """Sandbox-runtime settings for a machine with none of its own; `passed` are the variables the host gives the agent."""
     secrets = [*STARTER_SECRETS, str(credentials_path().parent)]
     tokens = sorted(
@@ -882,14 +887,16 @@ def _starter_sandbox(workspace: Path, passed: Mapping[str, str], domains: Sequen
         "credentials": {"envVars": [{"name": name, "mode": "deny"} for name in tokens]},
     }
     if sys.platform == "darwin":
-        filesystem["allowWrite"], filesystem["denyWrite"] = _macos_folders(workspace, passed)
+        filesystem["allowWrite"], filesystem["denyWrite"] = _macos_folders(workspace, passed, projects)
         # `pgrep` lists processes through sysmond.
         network.update(allowLocalBinding=True, allowMachLookup=["com.apple.sysmond"])
         rules.update(allowPty=True, enableWeakerNetworkIsolation=True)
     return rules
 
 
-def _macos_folders(workspace: Path, passed: Mapping[str, str]) -> tuple[list[str], list[str]]:
+def _macos_folders(
+    workspace: Path, passed: Mapping[str, str], projects: Sequence[Path] = ()
+) -> tuple[list[str], list[str]]:
     """The folders the built-in rules let commands write on macOS, and the parts of them they keep shut."""
     home, tmp, temp = Path.home(), Path("/tmp").resolve(), Path(tempfile.gettempdir()).resolve()
     folders = [(home / name).resolve() for name in STARTER_WRITABLE if (home / name).is_dir()]
@@ -905,7 +912,7 @@ def _macos_folders(workspace: Path, passed: Mapping[str, str]) -> tuple[list[str
         shut += [str(root / ".git"), *_git_rules(shared)]
         if shared.name == ".git" and shared.parent not in (workspace, *workspace.parents):
             places.append(shared.parent)
-    for folder in folders:
+    for folder in dict.fromkeys([*folders, *projects]):
         # Editors run what a project's settings say, as the user.
         shut += [str(folder / "**/.vscode"), str(folder / "**/.idea"), *_git_settings(folder, places)]
     return [*map(str, folders), str(tmp), str(temp), *opened], shut

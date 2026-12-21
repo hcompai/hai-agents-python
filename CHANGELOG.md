@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A shell command can start in an existing project directory selected through `SandboxProfile.write_roots`. The macOS starter rules protect Git and editor settings in those directories. File tools and attachments keep their existing limits.
+
 - `hai acp` serves H agents to Agent Client Protocol editors such as Zed, JetBrains and Neovim, over stdio. Each editor session is one Agents API session that stays open between prompts. The editor shows each step as it runs, answers calls held for approval in its own permission prompt, and cancels a turn without ending the session. Install with `pip install 'hai-agents[acp]'`.
 
 - `holo compact SESSION_ID` and `/compact` in chat request context compaction without starting another turn. `holo memories` lists, reads, creates, updates and deletes persistent notes, with explicit retention and piped text input.

@@ -433,7 +433,14 @@ bridge = AppBridge(
 `SandboxProfile` adds `read_paths`, `write_paths`, `deny_read_paths` and `deny_write_paths`
 to the machine's existing rules. Optional `write_roots` replaces only the baseline writable
 folders; workspace and driver scratch remain writable. Credential and git denials remain
-in place; extra grants use sandbox-runtime's precedence. The settings file is not modified.
+in place. Extra grants use sandbox-runtime's precedence. The settings file is not modified.
+
+An existing absolute directory in `write_roots` can also be the working directory of a
+shell command. For example, the host can run `git status` in a selected project without
+moving the session workspace. The driver still confines direct file calls to the workspace
+and its output artifacts. Selecting a project grants no additional attachment access.
+Use `write_paths` for exceptions that should only affect the shell's filesystem rules.
+
 A profile requires a working sandbox and rejects `sandbox=False` and `only=`. The SDK
 keeps its program checks, helper lifecycle and sandbox setup; a failed driver wrapper
 closes the underlying driver. These hooks are for trusted host code, not agent input.

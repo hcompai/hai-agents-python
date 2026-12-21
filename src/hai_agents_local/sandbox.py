@@ -24,6 +24,11 @@ class SandboxProfile:
     deny_write_paths: tuple[str, ...] = ()
     write_roots: tuple[str, ...] | None = None
 
+    def _working_directories(self) -> tuple[Path, ...]:
+        """Only literal, existing project roots qualify. File exceptions and patterns stay shell rules."""
+        roots = (Path(path).expanduser() for path in self.write_roots or () if not any(c in path for c in "*?["))
+        return tuple(root.resolve() for root in roots if root.is_absolute() and root.is_dir())
+
     def apply(self, rules: Mapping[str, Any]) -> dict[str, Any]:
         """Return a session copy; never change the user's settings file or shared rules."""
         configured = deepcopy(dict(rules))
