@@ -267,30 +267,35 @@ def test_host_paths_are_absolute():
 
 
 @pytest.mark.skipif(workstation.sys.platform != "darwin", reason="macOS starter folder rules")
-def test_linked_project_metadata_is_explicit_and_requires_a_valid_backlink(tmp_path):
+@pytest.mark.parametrize("separate", [False, True])
+def test_linked_project_metadata_is_explicit_and_requires_a_valid_backlink(tmp_path, separate):
     import subprocess
 
     repo, project = tmp_path / "repo", tmp_path / "linked"
-    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    shared = (tmp_path / "metadata" if separate else repo / ".git").resolve()
+    options = [f"--separate-git-dir={shared}"] if separate else []
+    subprocess.run(["git", "init", "-q", *options, str(repo)], check=True)
     git = ["git", "-C", str(repo), "-c", "user.name=a", "-c", "user.email=a@b.c"]
     subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "first"], check=True)
     subprocess.run([*git, "worktree", "add", "-q", str(project)], check=True)
-    shared = (repo / ".git").resolve()
+    grant = str(shared / "objects" if separate else shared)
 
     def rules(enabled):
         profile = SandboxProfile(write_roots=(str(project),), git_worktrees=enabled)
         return workstation._starter_sandbox(tmp_path / "workspace", {}, profile=profile)["filesystem"]
 
-    assert str(shared) not in rules(False)["allowWrite"]
+    assert grant not in rules(False)["allowWrite"]
     configured = rules(True)
-    assert str(shared) in configured["allowWrite"]
+    assert grant in configured["allowWrite"]
+    if separate:
+        assert str(shared) not in configured["allowWrite"]
     own = shared / "worktrees/linked"
     for path in (shared / "config", shared / "hooks", own / "gitdir", own / "commondir", project / ".git"):
         assert str(path.resolve()) in configured["denyWrite"]
     (own / "gitdir").write_text(str(tmp_path / "other/.git"))
-    assert str(shared) not in rules(True)["allowWrite"]
+    assert grant not in rules(True)["allowWrite"]
     (project / ".git").write_bytes(b"\xff")
-    assert str(shared) not in rules(True)["allowWrite"]
+    assert grant not in rules(True)["allowWrite"]
 
 
 @pytest.mark.skipif(workstation.sys.platform != "darwin", reason="macOS starter folder rules")

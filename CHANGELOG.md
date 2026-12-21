@@ -9,7 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- A shell command can start in an existing project directory selected through `SandboxProfile.write_roots`. The macOS starter rules protect Git and editor settings in those directories. File tools and attachments keep their existing limits.
+- Shell commands can start in project directories selected through `SandboxProfile.write_roots`. On macOS, `git_worktrees=True` lets Git commit in linked worktrees while protecting configuration and hooks.
+- With `hai-drivers>=0.3.2`, POSIX hosts can opt into persistent sandboxed terminals and run file tools under the same OS rules. `file_roots` selects extra directories for file tools without granting writes or expanding attachment access.
 
 - `hai acp` serves H agents to Agent Client Protocol editors such as Zed, JetBrains and Neovim, over stdio. Each editor session is one Agents API session that stays open between prompts. The editor shows each step as it runs, answers calls held for approval in its own permission prompt, and cancels a turn without ending the session. Install with `pip install 'hai-agents[acp]'`.
 

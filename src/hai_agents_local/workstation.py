@@ -1009,14 +1009,19 @@ def _macos_folders(
     for project in dict.fromkeys([workspace, *projects]):
         if (project == workspace or git_worktrees) and (linked := _linked_worktree(project)):
             # Git keeps a linked worktree's index, refs and objects with the repository's own.
-            root, shared = linked
-            if git_worktrees and project in projects:
-                metadata.append(str(shared))
-            else:
-                opened.append(str(shared))
+            root, shared, own = linked
+            grants = metadata if git_worktrees and project in projects else opened
             shut += [str(root / ".git"), *_git_rules(shared)]
-            if shared.parent not in places and shared.parent not in workspace.parents:
-                places.append(shared.parent)
+            if shared.name == ".git":
+                grants.append(str(shared))
+                if shared.parent not in places and shared.parent not in workspace.parents:
+                    places.append(shared.parent)
+            else:
+                # A bare or separate Git directory can have any name. Keep unrelated files there closed.
+                grants.append(str(own))
+                for name in ("objects", "refs", "logs", "reftable", "packed-refs", "packed-refs.lock"):
+                    if not (shared / name).is_symlink():
+                        grants.append(str(shared / name))
         if project in projects and (project / ".git").is_dir() and not (project / ".git").is_symlink():
             shut += _git_rules(project / ".git")
             if project not in places:
@@ -1033,8 +1038,8 @@ def _macos_folders(
     return [*map(str, folders), str(tmp), str(temp), *opened], shut, list(dict.fromkeys(metadata))
 
 
-def _linked_worktree(workspace: Path) -> tuple[Path, Path] | None:
-    """The root of the linked git worktree the workspace is in, and the `.git` of the repository it belongs to."""
+def _linked_worktree(workspace: Path) -> tuple[Path, Path, Path] | None:
+    """Return the root, common Git directory and per-worktree metadata directory of a linked worktree."""
     root = next((place for place in (workspace, *workspace.parents) if (place / ".git").exists()), None)
     if root is None:
         return None
@@ -1046,15 +1051,20 @@ def _linked_worktree(workspace: Path) -> tuple[Path, Path] | None:
         if not text.startswith("gitdir: "):
             return None
         own = (root / text.removeprefix("gitdir: ")).resolve()
+        # These are literal grants, never sandbox patterns.
+        if own.parent.name != "worktrees" or any(char in str(own) for char in "*?["):
+            return None
+        if (own / "gitdir").is_symlink() or (own / "commondir").is_symlink():
+            return None
         shared = (own / (own / "commondir").read_text().strip()).resolve()
-        if own.parent.name != "worktrees" or own.parent.parent != shared or shared.name != ".git":
+        if own.parent.parent != shared:
             return None
         if not (shared / "HEAD").is_file() or not (shared / "objects").is_dir():
             return None
         # A project-controlled pointer alone must never open an unrelated repository for writes.
         if (own / (own / "gitdir").read_text().strip()).resolve() != pointer:
             return None
-        return root, shared
+        return root, shared, own
     except (OSError, UnicodeError, ValueError, RuntimeError):
         return None
 
