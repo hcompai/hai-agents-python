@@ -2473,6 +2473,28 @@
             "description": "Case-insensitive match on skill name or description."
           },
           {
+            "name": "owner",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "me",
+                    "organization"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "``me``: only what the caller created. ``organization``: everything in the caller's organization. Both leave out the reserved ``h/`` entries. Omitted, the list is unfiltered.",
+              "title": "Owner"
+            },
+            "description": "``me``: only what the caller created. ``organization``: everything in the caller's organization. Both leave out the reserved ``h/`` entries. Omitted, the list is unfiltered."
+          },
+          {
             "name": "page",
             "in": "query",
             "required": false,
@@ -2511,6 +2533,8 @@
                     "enum": [
                       "created_at",
                       "-created_at",
+                      "updated_at",
+                      "-updated_at",
                       "name",
                       "-name"
                     ],
@@ -3306,6 +3330,28 @@
             "description": "Case-insensitive match on environment id or description."
           },
           {
+            "name": "owner",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "me",
+                    "organization"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "``me``: only what the caller created. ``organization``: everything in the caller's organization. Both leave out the reserved ``h/`` entries. Omitted, the list is unfiltered.",
+              "title": "Owner"
+            },
+            "description": "``me``: only what the caller created. ``organization``: everything in the caller's organization. Both leave out the reserved ``h/`` entries. Omitted, the list is unfiltered."
+          },
+          {
             "name": "page",
             "in": "query",
             "required": false,
@@ -3344,6 +3390,8 @@
                     "enum": [
                       "created_at",
                       "-created_at",
+                      "updated_at",
+                      "-updated_at",
                       "id",
                       "-id"
                     ],
@@ -4196,6 +4244,28 @@
             "description": "``true``: reserved ``h/`` agents only. ``false``: org agents only."
           },
           {
+            "name": "owner",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "me",
+                    "organization"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "``me``: only what the caller created. ``organization``: everything in the caller's organization. Both leave out the reserved ``h/`` entries. Omitted, the list is unfiltered.",
+              "title": "Owner"
+            },
+            "description": "``me``: only what the caller created. ``organization``: everything in the caller's organization. Both leave out the reserved ``h/`` entries. Omitted, the list is unfiltered."
+          },
+          {
             "name": "include",
             "in": "query",
             "required": false,
@@ -4209,10 +4279,10 @@
                   "type": "null"
                 }
               ],
-              "description": "``revision``: each item is an ``AgentWithRevision``, the spec plus the agent's current ``revision`` number. Omitted, items are plain ``Agent`` specs.",
+              "description": "``revision``: each item is an ``AgentWithRevision``, the spec plus the agent's current ``revision`` number, its creator and its dates. Omitted, items are plain ``Agent`` specs.",
               "title": "Include"
             },
-            "description": "``revision``: each item is an ``AgentWithRevision``, the spec plus the agent's current ``revision`` number. Omitted, items are plain ``Agent`` specs."
+            "description": "``revision``: each item is an ``AgentWithRevision``, the spec plus the agent's current ``revision`` number, its creator and its dates. Omitted, items are plain ``Agent`` specs."
           },
           {
             "name": "page",
@@ -4253,6 +4323,8 @@
                     "enum": [
                       "created_at",
                       "-created_at",
+                      "updated_at",
+                      "-updated_at",
                       "agent_name",
                       "-agent_name"
                     ],
@@ -14772,7 +14844,7 @@
       },
       "AgentWithRevision": {
         "title": "AgentWithRevision",
-        "description": "An agent spec with its current revision number and creator, as listed by ``GET /v2/agents?include=revision``.\n\nOnly listed, never accepted as a body: ``revision`` and ``created_by`` are not part of the spec.",
+        "description": "An agent spec with its revision number, creator and dates, as listed by ``GET /v2/agents?include=revision``.\n\nOnly listed, never accepted as a body: ``revision``, ``created_by``, ``created_at`` and ``updated_at``\nare not part of the spec.",
         "allOf": [
           {
             "$ref": "#/components/schemas/Agent"
@@ -14799,6 +14871,34 @@
             "default": null,
             "description": "User who created the agent. Only they, or an organization owner (any member once the organization lets members see each other's sessions), can change it. Null on reserved ``h/`` agents.",
             "title": "Created By"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "When the agent was created.",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "When the agent was last changed.",
+            "title": "Updated At"
           }
         },
         "required": [
