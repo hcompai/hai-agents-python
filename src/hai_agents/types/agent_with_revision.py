@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import typing
 
 import pydantic
@@ -11,9 +12,10 @@ from .agent import Agent
 
 class AgentWithRevision(Agent):
     """
-    An agent spec with its current revision number and creator, as listed by ``GET /v2/agents?include=revision``.
+    An agent spec with its revision number, creator and dates, as listed by ``GET /v2/agents?include=revision``.
 
-    Only listed, never accepted as a body: ``revision`` and ``created_by`` are not part of the spec.
+    Only listed, never accepted as a body: ``revision``, ``created_by``, ``created_at`` and ``updated_at``
+    are not part of the spec.
     """
 
     revision: int = pydantic.Field()
@@ -24,6 +26,16 @@ class AgentWithRevision(Agent):
     created_by: typing.Optional[str] = pydantic.Field(default=None)
     """
     User who created the agent. Only they, or an organization owner (any member once the organization lets members see each other's sessions), can change it. Null on reserved ``h/`` agents.
+    """
+
+    created_at: typing.Optional[dt.datetime] = pydantic.Field(default=None)
+    """
+    When the agent was created.
+    """
+
+    updated_at: typing.Optional[dt.datetime] = pydantic.Field(default=None)
+    """
+    When the agent was last changed.
     """
 
     if IS_PYDANTIC_V2:
