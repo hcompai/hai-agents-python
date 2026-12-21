@@ -32,6 +32,8 @@ class SandboxProfile:
     # The macOS starter may also grant writes to a selected worktree's verified shared Git metadata.
     git_worktrees: bool = False
     runtime_path: str | None = None
+    # Trusted hosts may allocate their own per-session workspace instead of the one under ~/hai.
+    private_workspace: bool = False
 
     def __post_init__(self) -> None:
         if self.runtime_path is not None and not Path(self.runtime_path).is_absolute():

@@ -908,27 +908,38 @@ def _starter_sandbox(
     metadata: list[str] = []
     if sys.platform == "darwin":
         projects = profile._working_directories() if profile else ()
-        filesystem["allowWrite"], filesystem["denyWrite"], metadata = _macos_folders(
+        writable, denied, metadata = _macos_folders(
             workspace, passed, projects, git_worktrees=bool(profile and profile.git_worktrees)
         )
+        if profile and profile.private_workspace and profile.write_roots is None:
+            # Treat a dedicated host workspace like ~/hai/<session>. Never grant this to a checkout.
+            root = workspace.resolve()
+            if not any((folder / ".git").exists() for folder in (root, *root.parents)):
+                filesystem["allowGitConfig"] = True
+        if profile and profile.confine_tools:
+            # Host-managed CLIs only need their session paths and the driver's private scratch.
+            shared = {str(Path("/tmp").resolve()), str(Path(tempfile.gettempdir()).resolve())}
+            writable = [path for path in writable if path not in shared]
+        filesystem["allowWrite"], filesystem["denyWrite"] = writable, denied
         # `pgrep` lists processes through sysmond.
         network.update(allowLocalBinding=True, allowMachLookup=["com.apple.sysmond"])
         rules.update(allowPty=True, enableWeakerNetworkIsolation=True)
     configured: dict[str, Any] = profile.apply(rules) if profile else rules
-    if sys.platform == "darwin" and profile and profile.confine_tools and profile.write_roots is not None:
-        _confined_session_settings(configured["filesystem"], workspace, passed)
+    if sys.platform == "darwin" and profile and profile.confine_tools:
+        _confined_session_settings(configured, workspace, passed)
     # Resolve each worktree only once. Reuse exactly the metadata paths we protected above.
     if metadata:
         configured["filesystem"]["allowWrite"].extend(metadata)
     return configured
 
 
-def _confined_session_settings(filesystem: dict[str, Any], workspace: Path, passed: Mapping[str, str]) -> None:
+def _confined_session_settings(rules: dict[str, Any], workspace: Path, passed: Mapping[str, str]) -> None:
     """Confined web and desk update their own session settings, never the host CUA daemon's.
 
     The default deny patterns cover *every* session. Only replace them when /tmp stays closed
     and no earlier write grant touches either CLI's state. Keep machine-owned settings intact.
     """
+    filesystem = rules["filesystem"]
     if not passed.get(SESSION_VAR):
         return
     tmp = Path("/tmp").resolve()
@@ -952,6 +963,32 @@ def _confined_session_settings(filesystem: dict[str, Any], workspace: Path, pass
     for pattern in patterns:
         filesystem["denyWrite"].remove(pattern)
     filesystem["allowWrite"].extend((str(web.resolve()), str(desk.resolve())))
+    _web_session_paths(rules, passed[SESSION_VAR])
+
+
+def _web_session_paths(rules: dict[str, Any], session_id: str) -> None:
+    """Only the named browser session can create its daemon socket and save state under the shared CLI folder."""
+    from web_cli.common import Session, load_settings
+
+    session = Session(session_id, load_settings(session_id))
+    if not session.named:
+        return
+    sockets = rules["network"].setdefault("allowUnixSockets", [])
+    writable = rules["filesystem"]["allowWrite"]
+    base = session.base.resolve()
+    files = (
+        session.start_lock,
+        session.tabs,
+        session.chrome_log,
+        base / f"web-{session.own}.chrome.lock",
+        session.socket,
+        session.state,
+        session.daemon_log,
+    )
+    # Names belong to this run. Never expand an existing symlink to a file outside the CLI directory.
+    sockets.append(str(base / session.socket.name))
+    writable.extend(str(base / path.name) for path in files)
+    writable.append(str(base / f".{session.state.name}.*"))
 
 
 def _macos_folders(
@@ -1027,7 +1064,11 @@ def _git_rules(git: Path) -> list[str]:
     worktrees = sorted(path for path in (git / "worktrees").glob("*") if path.is_dir())
     modules = sorted({path.parent for path in (git / "modules").rglob("config") if path.is_file()})
     return [
-        *(str(folder / name) for folder in (git, *modules) for name in ("config", "config.worktree", "hooks")),
+        *(
+            str(folder / name)
+            for folder in (git, *modules)
+            for name in ("config", "config.worktree", "hooks", "commondir")
+        ),
         *(str(worktree / name) for worktree in worktrees for name in ("commondir", "config.worktree", "gitdir")),
     ]
 

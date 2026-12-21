@@ -453,8 +453,11 @@ should gate both submissions and interactive input in `wrap_driver`.
 
 Hosts that supply their own desktop tools can set `confine_tools=True`. This skips the early
 screen permission prompt and CUA daemon startup, and keeps shell calls to the CLIs confined.
-On macOS, pass absolute `unix_sockets` for the services the host authorizes. With narrow
-`write_roots`, the starter rules let confined web and desk update their session settings.
+On macOS, pass absolute `unix_sockets` for the services the host authorizes. The starter
+rules give confined web and desk their own session settings and private temporary storage.
+If the app allocates a dedicated session workspace, `private_workspace=True` lets the shell
+initialize Git there under the macOS starter rules. Leave this off for user folders. It has
+no effect inside an existing checkout or with explicit `write_roots`.
 Use `git_worktrees=True` to let Git update a selected worktree's verified shared metadata
 under the macOS starter rules. Git config and hooks stay protected. Apps that bundle
 sandbox-runtime can provide its absolute `runtime_path`.

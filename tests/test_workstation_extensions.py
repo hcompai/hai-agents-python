@@ -297,6 +297,7 @@ def test_linked_project_metadata_is_explicit_and_requires_a_valid_backlink(tmp_p
 def test_only_current_session_settings_are_granted_under_narrow_roots(tmp_path, monkeypatch):
     cua, web, desk = (tmp_path / name for name in ("cua", "web", "desk"))
     monkeypatch.setattr(workstation, "_settings_folders", lambda _: [cua, web, desk])
+    monkeypatch.setattr(workstation, "_web_session_paths", lambda *_: None)
     tmp = Path("/tmp").resolve()
     patterns = {str(tmp / "web-*"), str(tmp / "desk-*")}
 
@@ -312,3 +313,38 @@ def test_only_current_session_settings_are_granted_under_narrow_roots(tmp_path, 
     assert str(tmp) not in narrow["allowWrite"]
     for broad in ("/tmp", "/private/tmp/*", "/tmp/web-other", "/tmp/desk-sessions-123"):
         assert patterns <= set(rules(broad)["denyWrite"])
+
+
+@pytest.mark.skipif(workstation.sys.platform != "darwin", reason="macOS starter folder rules")
+def test_only_a_private_workspace_without_project_grants_can_initialize_git(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    work = tmp_path / "work"
+    work.mkdir()
+    profile = SandboxProfile(private_workspace=True, confine_tools=True)
+    rules = workstation._starter_sandbox(work, {}, profile=profile)["filesystem"]
+    assert rules["allowGitConfig"]
+    assert str(Path("/tmp").resolve()) not in rules["allowWrite"]
+    assert not workstation._starter_sandbox(work, {})["filesystem"]["allowGitConfig"]
+    limited = SandboxProfile(private_workspace=True, write_roots=(str(tmp_path),))
+    assert not workstation._starter_sandbox(work, {}, profile=limited)["filesystem"]["allowGitConfig"]
+    (work / ".git").mkdir()
+    assert not workstation._starter_sandbox(work, {}, profile=profile)["filesystem"]["allowGitConfig"]
+
+
+def test_web_daemon_grants_exclude_other_sessions_and_symlink_destinations(tmp_path, monkeypatch):
+    from web_cli import common
+
+    monkeypatch.setattr(common, "load_settings", lambda _: common.given())
+    own = common.Session("first", base=tmp_path)
+    other = common.Session("second", base=tmp_path)
+    monkeypatch.setattr(common, "Session", lambda *_: own)
+    if os.name != "nt":
+        own.state.symlink_to(tmp_path / "elsewhere")
+    rules = {"filesystem": {"allowWrite": []}, "network": {}}
+    workstation._web_session_paths(rules, "first")
+    writable = set(rules["filesystem"]["allowWrite"])
+    assert {str(own.state), str(own.socket), str(own.start_lock)} <= writable
+    assert str(tmp_path / "elsewhere") not in writable
+    assert str(other.state) not in writable and str(other.socket) not in writable
+    assert str(own.base) not in writable
+    assert rules["network"]["allowUnixSockets"] == [str(own.socket)]
