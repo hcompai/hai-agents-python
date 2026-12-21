@@ -23,6 +23,21 @@ class SandboxProfile:
     deny_read_paths: tuple[str, ...] = ()
     deny_write_paths: tuple[str, ...] = ()
     write_roots: tuple[str, ...] | None = None
+    # File grants are separate from a shell's cwd and its writable paths. An empty tuple
+    # asks for OS checks on workspace files alone. None retains the original file driver.
+    file_roots: tuple[str, ...] | None = None
+    persistent_terminals: bool = False
+    confine_tools: bool = False
+    unix_sockets: tuple[str, ...] = ()
+    # The macOS starter may also grant writes to a selected worktree's verified shared Git metadata.
+    git_worktrees: bool = False
+    runtime_path: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.runtime_path is not None and not Path(self.runtime_path).is_absolute():
+            raise ValueError("runtime_path must be an absolute path")
+        if isinstance(self.unix_sockets, str) or any(not Path(path).is_absolute() for path in self.unix_sockets):
+            raise ValueError("unix_sockets must be a sequence of absolute paths")
 
     def _working_directories(self) -> tuple[Path, ...]:
         """Only literal, existing project roots qualify. File exceptions and patterns stay shell rules."""

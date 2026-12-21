@@ -275,7 +275,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             sandbox_profile: Machine-owned path rules added to the existing sandbox. Requires confinement,
                 including where the default sandbox would otherwise be unavailable.
 
-        Under either, the agent's file tools stay inside the workspace.
+        File tools stay within the workspace unless the host explicitly grants file roots.
         """
         super().__init__(environment_id, api_key=api_key, base_url=base_url, session_id=session_id)
         self.only = tuple(only)
@@ -319,7 +319,12 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         # Before `srt` downloads, so that a session this refuses does not wait for it first.
         _refuse_what_runs_the_session(self.workspace, [])
         self._sandbox_runtime()
-        if sys.platform == "darwin" and not self.only and not self._grants_checked:
+        if (
+            sys.platform == "darwin"
+            and not self.only
+            and not self._grants_checked
+            and not (self.sandbox_profile and self.sandbox_profile.confine_tools)
+        ):
             missing = missing_macos_input_permissions(prompt=True, install_hint=INSTALL_HINT)
             self._grants_checked = True
             if missing:
@@ -360,7 +365,11 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
         }
         self.configure_environment(environment)
         host = {**os.environ, **environment}
-        self._shots = tempfile.TemporaryDirectory(prefix=f"{_OWN}shots-", dir=_private_temp(self.workspace))
+        profile = self.sandbox_profile
+        confined_tools = profile is not None and profile.confine_tools
+        # Confined tools need to write this session's images. The starter denies hai-* in the temp folder.
+        prefix = "session-shots-" if confined_tools else f"{_OWN}shots-"
+        self._shots = tempfile.TemporaryDirectory(prefix=prefix, dir=_private_temp(self.workspace))
         shots = Path(self._shots.name).resolve()
         _write_cli_settings({"cua": cua, "web": web, "desk": desk}, host, self.max_image_width, shots)
         # Its real path, read before any command runs: teardown runs it unconfined.
@@ -405,19 +414,29 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             ]
             for guard in protected:
                 _refuse_a_guard_in(self.workspace, guard)
-            host = _host_cua(environment)
-            projects = self.sandbox_profile._working_directories() if self.sandbox_profile else ()
-            if projects:
-                host["working_directories"] = projects
-            # `web` and `desk` keep their daemon's socket in /tmp, and `web` reads Chrome's profile: the rules close both.
-            # `holotab` keeps its daemon under ~/.hai/holotab and registers its host in Chrome's profile.
-            host["outside"] = [
-                *host.get("outside", []),
-                "web",
-                "desk",
-                *_desk_aliases(),
-                *(["holotab"] if holotab else []),
-            ]
+            projects = profile._working_directories() if profile else ()
+            options: dict[str, Any] = {}
+            if confined_tools:
+                # The host starts and authorizes its own daemons. No preflight or shell command may start one outside.
+                options["writable"] = [scratch, shots]
+            else:
+                options.update(_host_cua(environment))
+                options["outside"] = [
+                    *options.get("outside", []),
+                    "web",
+                    "desk",
+                    *_desk_aliases(),
+                    *(["holotab"] if holotab else []),
+                ]
+            if profile:
+                if profile.unix_sockets and sys.platform != "darwin":
+                    raise ValueError("per-path Unix socket grants require macOS")
+                options.update(
+                    working_directories=projects,
+                    file_roots=profile.file_roots,
+                    persistent_terminals=profile.persistent_terminals,
+                    sockets=[*options.get("sockets", []), *profile.unix_sockets],
+                )
             asked = [
                 f"{does} {', '.join(what)}"
                 for does, what in (("reach", self.allowed_domains), ("write", self.writable_folders))
@@ -441,9 +460,7 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
             else:
                 rules = "the built-in rules" + f", and may {' and '.join(asked)} as the agent asks" * bool(asked)
                 rules += f"; a {settings} replaces them"
-                built_in = _starter_sandbox(self.workspace, environment, self.allowed_domains, projects)
-                if self.sandbox_profile is not None:
-                    built_in = self.sandbox_profile.apply(built_in)
+                built_in = _starter_sandbox(self.workspace, environment, self.allowed_domains, profile)
                 settings = self._starter_settings(
                     config,
                     (
@@ -457,9 +474,9 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
                     ),
                 )
                 if self.sandbox_profile is None or self.sandbox_profile.write_roots is None:
-                    host["writable"] = [*host.get("writable", []), *map(Path, self.writable_folders)]
+                    options["writable"] = [*options.get("writable", []), *map(Path, self.writable_folders)]
             _refuse_a_guard_in(self.workspace, settings)
-            sandbox = SandboxRuntime(settings, protected=protected, program=srt, **host)
+            sandbox = SandboxRuntime(settings, protected=protected, program=srt, **options)
             # A warning, so that it shows where nothing sets logging up: `holo`, `holo mcp`, a script.
             logger.warning("shell commands are confined to %s by %s", self.workspace, rules)
         elif self.sandbox:
@@ -560,7 +577,9 @@ class WorkstationBridge(LocalBridge["ManagedCodeSandboxInterface"]):
                 raise RuntimeError("The agent requires the sandbox, and this session turns it off.")
             return None
         try:
-            self._srt = self._srt or _sandbox_runtime(self.workspace)
+            if self._srt is None:
+                path = self.sandbox_profile.runtime_path if self.sandbox_profile else None
+                self._srt = _sandbox_runtime(self.workspace, path) if path else _sandbox_runtime(self.workspace)
             return self._srt
         except RuntimeError:
             if self._sandbox_asked or Path(self.sandbox).expanduser().exists():
@@ -800,9 +819,9 @@ def _starting_with(rules: Path, starter: str) -> None:
         logger.info("wrote starter rules: %s", rules)
 
 
-def _sandbox_runtime(workspace: Path) -> str:
+def _sandbox_runtime(workspace: Path, runtime_path: str | None = None) -> str:
     """This machine's `srt`: its own on PATH, else the pinned build, downloaded on its first use."""
-    srt = shutil.which("srt") or _pinned_sandbox_runtime()
+    srt = runtime_path or shutil.which("srt") or _pinned_sandbox_runtime()
     if srt is None:
         raise RuntimeError(f"The sandbox this session requires is not installed. {SANDBOX_HINT}")
     try:
@@ -863,7 +882,7 @@ def _with_resolver(
 
 
 def _starter_sandbox(
-    workspace: Path, passed: Mapping[str, str], domains: Sequence[str] = (), projects: Sequence[Path] = ()
+    workspace: Path, passed: Mapping[str, str], domains: Sequence[str] = (), profile: SandboxProfile | None = None
 ) -> dict[str, object]:
     """Sandbox-runtime settings for a machine with none of its own; `passed` are the variables the host gives the agent."""
     secrets = [*STARTER_SECRETS, str(credentials_path().parent)]
@@ -886,17 +905,62 @@ def _starter_sandbox(
         "filesystem": filesystem,
         "credentials": {"envVars": [{"name": name, "mode": "deny"} for name in tokens]},
     }
+    metadata: list[str] = []
     if sys.platform == "darwin":
-        filesystem["allowWrite"], filesystem["denyWrite"] = _macos_folders(workspace, passed, projects)
+        projects = profile._working_directories() if profile else ()
+        filesystem["allowWrite"], filesystem["denyWrite"], metadata = _macos_folders(
+            workspace, passed, projects, git_worktrees=bool(profile and profile.git_worktrees)
+        )
         # `pgrep` lists processes through sysmond.
         network.update(allowLocalBinding=True, allowMachLookup=["com.apple.sysmond"])
         rules.update(allowPty=True, enableWeakerNetworkIsolation=True)
-    return rules
+    configured: dict[str, Any] = profile.apply(rules) if profile else rules
+    if sys.platform == "darwin" and profile and profile.confine_tools and profile.write_roots is not None:
+        _confined_session_settings(configured["filesystem"], workspace, passed)
+    # Resolve each worktree only once. Reuse exactly the metadata paths we protected above.
+    if metadata:
+        configured["filesystem"]["allowWrite"].extend(metadata)
+    return configured
+
+
+def _confined_session_settings(filesystem: dict[str, Any], workspace: Path, passed: Mapping[str, str]) -> None:
+    """Confined web and desk update their own session settings, never the host CUA daemon's.
+
+    The default deny patterns cover *every* session. Only replace them when /tmp stays closed
+    and no earlier write grant touches either CLI's state. Keep machine-owned settings intact.
+    """
+    if not passed.get(SESSION_VAR):
+        return
+    tmp = Path("/tmp").resolve()
+    patterns = {str(tmp / "web-*"), str(tmp / "desk-*")}
+    for path in [workspace, *map(Path, filesystem["allowWrite"])]:
+        if not path.is_absolute():
+            return
+        # An atomic-save pattern in an app folder is fine. A pattern that could cover /tmp is not.
+        fixed = path.parts
+        for index, part in enumerate(path.parts):
+            if any(ch in part for ch in "*?["):
+                fixed = fixed[:index]
+                break
+        resolved = Path(*fixed).resolve()
+        if tmp.is_relative_to(resolved) or any(
+            ancestor.match(pattern) for ancestor in (resolved, *resolved.parents) for pattern in patterns
+        ):
+            return
+    # Remove only the starter's two entries. A duplicate supplied by the host is still a denial.
+    _, web, desk = _settings_folders(passed)
+    for pattern in patterns:
+        filesystem["denyWrite"].remove(pattern)
+    filesystem["allowWrite"].extend((str(web.resolve()), str(desk.resolve())))
 
 
 def _macos_folders(
-    workspace: Path, passed: Mapping[str, str], projects: Sequence[Path] = ()
-) -> tuple[list[str], list[str]]:
+    workspace: Path,
+    passed: Mapping[str, str],
+    projects: Sequence[Path] = (),
+    *,
+    git_worktrees: bool = False,
+) -> tuple[list[str], list[str], list[str]]:
     """The folders the built-in rules let commands write on macOS, and the parts of them they keep shut."""
     home, tmp, temp = Path.home(), Path("/tmp").resolve(), Path(tempfile.gettempdir()).resolve()
     folders = [(home / name).resolve() for name in STARTER_WRITABLE if (home / name).is_dir()]
@@ -904,30 +968,57 @@ def _macos_folders(
     # A path, unlike a pattern, also keeps the folders on the way to it from being moved aside: here the cua daemon's.
     shut.append(str(_cua({**os.environ, **passed}).log_path.resolve()))
     workspace = workspace.resolve()
-    places, opened = [workspace], []
-    if linked := _linked_worktree(workspace):
-        # Git keeps a linked worktree's index, refs and objects with the repository's own.
-        root, shared = linked
-        opened.append(str(shared))
-        shut += [str(root / ".git"), *_git_rules(shared)]
-        if shared.name == ".git" and shared.parent not in (workspace, *workspace.parents):
-            places.append(shared.parent)
+    places, opened, metadata = [workspace], [], []
+    for project in dict.fromkeys([workspace, *projects]):
+        if (project == workspace or git_worktrees) and (linked := _linked_worktree(project)):
+            # Git keeps a linked worktree's index, refs and objects with the repository's own.
+            root, shared = linked
+            if git_worktrees and project in projects:
+                metadata.append(str(shared))
+            else:
+                opened.append(str(shared))
+            shut += [str(root / ".git"), *_git_rules(shared)]
+            if shared.parent not in places and shared.parent not in workspace.parents:
+                places.append(shared.parent)
+        if project in projects and (project / ".git").is_dir() and not (project / ".git").is_symlink():
+            shut += _git_rules(project / ".git")
+            if project not in places:
+                places.append(project)
+    if projects:
+        shut += [str(workspace / "**/.vscode"), str(workspace / "**/.idea")]
+        if not (workspace / ".git").is_dir():
+            shut.append(str(workspace / "**/.git"))
+        else:
+            shut += _git_rules(workspace / ".git")
     for folder in dict.fromkeys([*folders, *projects]):
         # Editors run what a project's settings say, as the user.
         shut += [str(folder / "**/.vscode"), str(folder / "**/.idea"), *_git_settings(folder, places)]
-    return [*map(str, folders), str(tmp), str(temp), *opened], shut
+    return [*map(str, folders), str(tmp), str(temp), *opened], shut, list(dict.fromkeys(metadata))
 
 
 def _linked_worktree(workspace: Path) -> tuple[Path, Path] | None:
     """The root of the linked git worktree the workspace is in, and the `.git` of the repository it belongs to."""
     root = next((place for place in (workspace, *workspace.parents) if (place / ".git").exists()), None)
+    if root is None:
+        return None
     try:
-        pointer = (root / ".git").read_text().strip() if root else ""
-        if not pointer.startswith("gitdir: "):
+        pointer = root / ".git"
+        if pointer.is_symlink() or not pointer.is_file():
             return None
-        own = root / pointer.removeprefix("gitdir: ")
-        return root, (own / (own / "commondir").read_text().strip()).resolve()
-    except OSError:
+        text = pointer.read_text().strip()
+        if not text.startswith("gitdir: "):
+            return None
+        own = (root / text.removeprefix("gitdir: ")).resolve()
+        shared = (own / (own / "commondir").read_text().strip()).resolve()
+        if own.parent.name != "worktrees" or own.parent.parent != shared or shared.name != ".git":
+            return None
+        if not (shared / "HEAD").is_file() or not (shared / "objects").is_dir():
+            return None
+        # A project-controlled pointer alone must never open an unrelated repository for writes.
+        if (own / (own / "gitdir").read_text().strip()).resolve() != pointer:
+            return None
+        return root, shared
+    except (OSError, UnicodeError, ValueError, RuntimeError):
         return None
 
 
@@ -937,7 +1028,7 @@ def _git_rules(git: Path) -> list[str]:
     modules = sorted({path.parent for path in (git / "modules").rglob("config") if path.is_file()})
     return [
         *(str(folder / name) for folder in (git, *modules) for name in ("config", "config.worktree", "hooks")),
-        *(str(worktree / name) for worktree in worktrees for name in ("commondir", "config.worktree")),
+        *(str(worktree / name) for worktree in worktrees for name in ("commondir", "config.worktree", "gitdir")),
     ]
 
 
