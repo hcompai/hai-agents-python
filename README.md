@@ -424,6 +424,8 @@ bridge = AppBridge(
     connections=[],
     sandbox_profile=SandboxProfile(
         write_roots=("/path/the/user/picked",),
+        file_roots=("/path/the/user/picked",),
+        persistent_terminals=True,
         deny_read_paths=("/path/to/app/credentials",),
         deny_write_paths=("/path/to/app/shims",),
     ),
@@ -433,12 +435,38 @@ bridge = AppBridge(
 `SandboxProfile` adds `read_paths`, `write_paths`, `deny_read_paths` and `deny_write_paths`
 to the machine's existing rules. Optional `write_roots` replaces only the baseline writable
 folders; workspace and driver scratch remain writable. Credential and git denials remain
-in place; extra grants use sandbox-runtime's precedence. The settings file is not modified.
+in place. Extra grants use sandbox-runtime's precedence. The settings file is not modified.
+
+An existing absolute directory in `write_roots` can be the starting directory of a shell
+command. Use `write_paths` for exceptions that only affect filesystem rules. Neither grants
+access to image attachments.
+
+On POSIX, `file_roots` runs file tools under the same OS rules as the shell. List the existing
+directories file tools can use beyond the workspace, or pass `()` to confine workspace files
+alone. The sandbox can still refuse a path within those folders. Omitting this option keeps
+the default workspace and output artifact access.
+
+With `persistent_terminals=True`, a named POSIX shell keeps its directory and variables while
+staying inside the sandbox. A command policy requires approval for every submission and
+disables raw terminal input. Without a command policy, an app that handles consent itself
+should gate both submissions and interactive input in `wrap_driver`.
+
+Hosts that supply their own desktop tools can set `confine_tools=True`. This skips the early
+screen permission prompt and CUA daemon startup, and keeps shell calls to the CLIs confined.
+On macOS, pass absolute `unix_sockets` for the services the host authorizes. The starter
+rules give confined web and desk their own session settings and private temporary storage.
+If the app allocates a dedicated session workspace, `private_workspace=True` lets the shell
+initialize Git there under the macOS starter rules. Leave this off for user folders. It has
+no effect inside an existing checkout or with explicit `write_roots`.
+Use `git_worktrees=True` to let Git update a selected worktree's verified shared metadata
+under the macOS starter rules. Git config and hooks stay protected. Apps that bundle
+sandbox-runtime can provide its absolute `runtime_path`.
+
 A profile requires a working sandbox and rejects `sandbox=False` and `only=`. The SDK
 keeps its program checks, helper lifecycle and sandbox setup; a failed driver wrapper
 closes the underlying driver. These hooks are for trusted host code, not agent input.
 
-Every command runs inside Anthropic's [sandbox-runtime](https://github.com/anthropics/sandbox-runtime) where the
+By default, shell commands run inside Anthropic's [sandbox-runtime](https://github.com/anthropics/sandbox-runtime) where the
 machine has it. It writes the workspace (on macOS also the temporary folders, Downloads, Desktop and Documents),
 reaches code hosts, package registries and docs sites, and denies common credential paths; `desk`, `web` and the
 `cua` daemon run outside it, as you. On macOS commands also reach the services on this machine's local ports,

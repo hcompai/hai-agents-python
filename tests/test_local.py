@@ -1866,9 +1866,9 @@ class TestDriverInterfaces:
     @pytest.mark.skipif(
         sys.platform != "darwin" or shutil.which("srt") is None, reason="needs macOS and Anthropic's sandbox-runtime"
     )
-    @pytest.mark.parametrize("on_desktop", [True, False])
+    @pytest.mark.parametrize("layout", ["desktop", "default", "bare", "separate"])
     def test_workstation_built_in_rules_let_git_work_in_a_linked_worktree_and_keep_its_repository_settings_shut(
-        self, tmp_path, monkeypatch, on_desktop
+        self, tmp_path, monkeypatch, layout
     ):
         pytest.importorskip("hai_drivers.code_sandbox.local.sandbox_runtime")
         from hai_agents_local import workstation
@@ -1878,20 +1878,27 @@ class TestDriverInterfaces:
         monkeypatch.setattr(workstation, "STARTER_WRITABLE", [str(desktop)])
         # The temporary folders are open on macOS: a repository off the desktop goes in the home folder.
         with tempfile.TemporaryDirectory(dir=Path.home(), prefix=".hai-test-") as elsewhere:
-            repo = (desktop if on_desktop else Path(elsewhere)) / "repo"
+            repo = (desktop if layout == "desktop" else Path(elsewhere)) / "repo"
+            shared = Path(elsewhere) / "metadata" if layout in ("bare", "separate") else repo / ".git"
             worktree = desktop / "worktrees" / "feature"
             git = ["git", "-c", "user.name=a", "-c", "user.email=a@b.c", "-C", str(repo)]
-            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            options = [f"--separate-git-dir={shared}"] if layout == "separate" else []
+            subprocess.run(["git", "init", "-q", *options, str(repo)], check=True)
             subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "first"], check=True)
+            if layout == "bare":
+                subprocess.run(["git", "clone", "-q", "--bare", str(repo), str(shared)], check=True)
+                git = ["git", "-C", str(shared)]
             subprocess.run([*git, "worktree", "add", "-q", str(worktree)], check=True)
-            module = repo / ".git" / "modules" / "lib"
+            module = shared / "modules" / "lib"
             module.mkdir(parents=True)
             (module / "config").write_text("")
             commands = {
                 "commit": "touch a && git add a && git -c user.name=a -c user.email=a@b.c commit -qm second",
-                "settings": f"! git config core.fsmonitor x && ! touch {repo}/.git/hooks/pre-commit && ! touch {module}/config",
-                "pointer": f"! (echo x >> .git) && ! (echo x >> {repo}/.git/worktrees/feature/commondir)",
+                "settings": f"! git config core.fsmonitor x && ! touch {shared}/hooks/pre-commit && ! touch {module}/config",
+                "pointer": f"! (echo x >> .git) && ! (echo x >> {shared}/worktrees/feature/commondir)",
             }
+            if layout in ("bare", "separate"):
+                commands["unrelated"] = f"! touch {shared}/unrelated"
             bridge = WorkstationBridge(
                 api_key="k", workspace=str(worktree), sandbox=str(tmp_path / "none.json"), connections=[]
             )

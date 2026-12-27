@@ -48,7 +48,7 @@ desktop = [
   "hai-drivers[desktop]>=0.3.1",
 ]
 shell = [
-  "hai-drivers[cua-cli,desktop-cli,web-cli]>=0.3.1",
+  "hai-drivers[cua-cli,desktop-cli,web-cli]>=0.3.2",
   "mcp>=2.2,<3",
   "python-dotenv>=1.2.3,<2",
   "pynput>=1.7.6; sys_platform == 'win32'",
