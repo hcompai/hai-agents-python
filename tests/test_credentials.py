@@ -247,6 +247,15 @@ def test_client_headers_carry_only_the_client_type_without_a_caller_name():
     assert credentials.client_headers("mcp") == {"X-HCompany-Client-Type": "mcp"}
 
 
+def test_the_cli_client_names_its_channel(monkeypatch):
+    monkeypatch.setenv(credentials.API_KEY_VAR, "hk-test")
+
+    headers = credentials.make_client()._client_wrapper.get_headers()
+
+    assert headers["X-HCompany-Client-Type"] == "cli"
+    assert headers["X-HCompany-Client-Name"] == "hai_agents"
+
+
 def test_client_headers_add_the_caller_name_when_known():
     assert credentials.client_headers("acp", "zed") == {
         "X-HCompany-Client-Type": "acp",

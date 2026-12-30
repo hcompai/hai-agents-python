@@ -19,6 +19,8 @@ from .runtime import CLIENT_TIMEOUT_S, LocalRuntime
 
 SHARED_RECIPE = "shared"
 RECIPE_ENV = "HAI_AGENT_RUNTIME_RECIPE"
+EXTRA_HEADERS_ENV = "HAI_EXTRA_HEADERS"
+CLIENT_HEADERS = ("X-HCompany-Client-Name=hai_agents", "X-HCompany-Client-Type=local")
 
 # Runtimes this process spawned, by base URL: every client of this process shares their ownership,
 # so the last one to close stops the child instead of leaving it to the parent watchdog.
@@ -167,13 +169,27 @@ def _launch_options(
     api_key = default_api_key()
     if api_key is not None:
         options["spawn_env"].setdefault(API_KEY_VAR, api_key)
+    inherited = os.environ if options.get("inherit_env", True) else {}
     if inference is None:
-        inherited = os.environ if options.get("inherit_env", True) else {}
         inference = Inference.from_env({**inherited, **options["spawn_env"]})
     if inference is not None:
         options["spawn_env"] = inference.runtime_env(options["spawn_env"])
         options["inherit_env"] = False
+    if inference is None or inference.base_url is None:
+        headers = {**inherited, **options["spawn_env"]}.get(EXTRA_HEADERS_ENV, "")
+        options["spawn_env"][EXTRA_HEADERS_ENV] = _with_client_headers(headers)
     return options
+
+
+def _with_client_headers(headers: str) -> str:
+    """The runtime's extra inference headers, plus each client header they do not already set."""
+    present = {_header_name(header) for header in headers.split()}
+    missing = [header for header in CLIENT_HEADERS if _header_name(header) not in present]
+    return " ".join([headers, *missing]).strip()
+
+
+def _header_name(header: str) -> str:
+    return header.partition("=")[0].lower()
 
 
 def _claim(runtime: LocalRuntime, inference: typing.Optional[Inference]) -> typing.Tuple[LocalRuntime, bool]:
