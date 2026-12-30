@@ -256,7 +256,14 @@ SDK_HEADERS = "X-HCompany-Client-Name=hai_agents X-HCompany-Client-Type=local"
         (None, None, SDK_HEADERS),
         (Inference.cloud(), None, SDK_HEADERS),
         (None, "Foo=bar", f"Foo=bar {SDK_HEADERS}"),
-        (None, "x-hcompany-client-name=my-app", "x-hcompany-client-name=my-app"),
+        (None, "Foo=X-HCompany-Client-Name", f"Foo=X-HCompany-Client-Name {SDK_HEADERS}"),
+        (None, "x-hcompany-client-name=my-app", "x-hcompany-client-name=my-app X-HCompany-Client-Type=local"),
+        (None, "X-HCompany-Client-Type=custom", "X-HCompany-Client-Type=custom X-HCompany-Client-Name=hai_agents"),
+        (
+            None,
+            "x-hcompany-client-name=my-app x-hcompany-client-type=custom",
+            "x-hcompany-client-name=my-app x-hcompany-client-type=custom",
+        ),
         (Inference.self_hosted("http://127.0.0.1:8000/v1", model="my-model"), None, None),
     ],
 )
