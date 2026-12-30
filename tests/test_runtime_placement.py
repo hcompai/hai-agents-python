@@ -247,6 +247,37 @@ def test_spawned_runtime_infers_with_the_key_hai_login_stored(tmp_path, monkeypa
     assert launches[0]["spawn_env"].get("HAI_API_KEY") == forwarded
 
 
+SDK_HEADERS = "X-HCompany-Client-Name=hai_agents X-HCompany-Client-Type=local"
+
+
+@pytest.mark.parametrize(
+    ("inference", "already_set", "expected"),
+    [
+        (None, None, SDK_HEADERS),
+        (Inference.cloud(), None, SDK_HEADERS),
+        (None, "Foo=bar", f"Foo=bar {SDK_HEADERS}"),
+        (None, "x-hcompany-client-name=my-app", "x-hcompany-client-name=my-app"),
+        (Inference.self_hosted("http://127.0.0.1:8000/v1", model="my-model"), None, None),
+    ],
+)
+def test_spawned_runtime_names_the_sdk_only_to_hosted_inference(
+    tmp_path, monkeypatch, inference, already_set, expected
+):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.delenv("HAI_EXTRA_HEADERS", raising=False)
+    if already_set:
+        monkeypatch.setenv("HAI_EXTRA_HEADERS", already_set)
+    launches = []
+
+    def start(**options):
+        launches.append(options)
+        return FakeRuntime()
+
+    monkeypatch.setattr(LocalRuntime, "ensure_started", start)
+    Client.local(inference=inference, auto_bridges=False)
+    assert launches[0]["spawn_env"].get("HAI_EXTRA_HEADERS") == expected
+
+
 def test_runtimes_for_different_inference_never_share(tmp_path, runtime_server):
     self_hosted_env = Inference.self_hosted("http://127.0.0.1:8000/v1", model="my-model").runtime_env()
     hosted, self_hosted = served_inference({}), served_inference(self_hosted_env)

@@ -61,7 +61,7 @@ def resolve_base_url(explicit: str | None = None) -> str | None:
 
 def make_client(api_key: ApiKey | None = None, base_url: str | None = None) -> Client:
     """Build a synchronous SDK client from resolved credentials."""
-    return Client(**_client_kwargs(api_key, base_url))
+    return Client(**_client_kwargs(api_key, base_url), headers=client_headers("cli"))
 
 
 def make_async_client(

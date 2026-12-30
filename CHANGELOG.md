@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `holo` commands name themselves `cli` in the client type header, and a local runtime that uses H's models names this SDK on its model calls. A client name already set in `HAI_EXTRA_HEADERS` is kept, and nothing is added for your own model server.
 - The built-in shell sandbox allows code hosts, package registries and docs sites. On macOS it also allows writes to temporary folders, Downloads, Desktop and Documents, local ports, ptys, process listing and system TLS checks. Git works in session workspaces and linked worktrees. The rules protect common credential paths, inherited token variables, host tools and other projects' git and editor settings. A workspace containing the SDK's Python or imported code stays writable with a warning. The `shell` extra requires `hai-drivers>=0.2.6`.
 - The `desktop` and `shell` extras require `hai-drivers>=0.2.7`, which brings `cua-driver` 0.73.1: Edge hand-over, default browser binding, foreground guard fixes, and Linux keys refused over the window manager's check window go to the focused app.
 - The `cli` and `shell` extras run on `mcp` 2 (`mcp>=2.2,<3`), so they install beside projects on `mcp` 2. `holo mcp` also reports each step's tool calls and the kill-switch hint as progress messages, for hosts on MCP's 2026-07-28 protocol, which drops logging.

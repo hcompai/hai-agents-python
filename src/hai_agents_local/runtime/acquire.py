@@ -19,6 +19,9 @@ from .runtime import CLIENT_TIMEOUT_S, LocalRuntime
 
 SHARED_RECIPE = "shared"
 RECIPE_ENV = "HAI_AGENT_RUNTIME_RECIPE"
+EXTRA_HEADERS_ENV = "HAI_EXTRA_HEADERS"
+CLIENT_NAME_HEADER = "X-HCompany-Client-Name"
+CLIENT_HEADERS = f"{CLIENT_NAME_HEADER}=hai_agents X-HCompany-Client-Type=local"
 
 # Runtimes this process spawned, by base URL: every client of this process shares their ownership,
 # so the last one to close stops the child instead of leaving it to the parent watchdog.
@@ -167,13 +170,23 @@ def _launch_options(
     api_key = default_api_key()
     if api_key is not None:
         options["spawn_env"].setdefault(API_KEY_VAR, api_key)
+    inherited = os.environ if options.get("inherit_env", True) else {}
     if inference is None:
-        inherited = os.environ if options.get("inherit_env", True) else {}
         inference = Inference.from_env({**inherited, **options["spawn_env"]})
     if inference is not None:
         options["spawn_env"] = inference.runtime_env(options["spawn_env"])
         options["inherit_env"] = False
+    if inference is None or inference.base_url is None:
+        headers = {**inherited, **options["spawn_env"]}.get(EXTRA_HEADERS_ENV, "")
+        options["spawn_env"][EXTRA_HEADERS_ENV] = _with_client_name(headers)
     return options
+
+
+def _with_client_name(headers: str) -> str:
+    """The runtime's extra inference headers, naming this SDK unless they already name a client."""
+    if CLIENT_NAME_HEADER.lower() in headers.lower():
+        return headers
+    return f"{headers} {CLIENT_HEADERS}".strip()
 
 
 def _claim(runtime: LocalRuntime, inference: typing.Optional[Inference]) -> typing.Tuple[LocalRuntime, bool]:
