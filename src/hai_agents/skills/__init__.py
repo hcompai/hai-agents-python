@@ -6,9 +6,10 @@ import typing
 from importlib import import_module
 
 if typing.TYPE_CHECKING:
-    from .types import ListSkillRevisionsRequestSortItem, ListSkillsRequestSortItem
+    from .types import ListSkillRevisionsRequestSortItem, ListSkillsRequestOwner, ListSkillsRequestSortItem
 _dynamic_imports: typing.Dict[str, str] = {
     "ListSkillRevisionsRequestSortItem": ".types",
+    "ListSkillsRequestOwner": ".types",
     "ListSkillsRequestSortItem": ".types",
 }
 
@@ -34,4 +35,4 @@ def __dir__():
     return sorted(lazy_attrs)
 
 
-__all__ = ["ListSkillRevisionsRequestSortItem", "ListSkillsRequestSortItem"]
+__all__ = ["ListSkillRevisionsRequestSortItem", "ListSkillsRequestOwner", "ListSkillsRequestSortItem"]
