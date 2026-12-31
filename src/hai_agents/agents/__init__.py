@@ -9,6 +9,7 @@ if typing.TYPE_CHECKING:
     from .types import (
         ListAgentRevisionsRequestSortItem,
         ListAgentsRequestInclude,
+        ListAgentsRequestOwner,
         ListAgentsRequestSortItem,
         PatchAgentEnvironmentsItem,
         PatchAgentReasoningEffort,
@@ -18,6 +19,7 @@ if typing.TYPE_CHECKING:
 _dynamic_imports: typing.Dict[str, str] = {
     "ListAgentRevisionsRequestSortItem": ".types",
     "ListAgentsRequestInclude": ".types",
+    "ListAgentsRequestOwner": ".types",
     "ListAgentsRequestSortItem": ".types",
     "PatchAgentEnvironmentsItem": ".types",
     "PatchAgentReasoningEffort": ".types",
@@ -50,6 +52,7 @@ def __dir__():
 __all__ = [
     "ListAgentRevisionsRequestSortItem",
     "ListAgentsRequestInclude",
+    "ListAgentsRequestOwner",
     "ListAgentsRequestSortItem",
     "PatchAgentEnvironmentsItem",
     "PatchAgentReasoningEffort",

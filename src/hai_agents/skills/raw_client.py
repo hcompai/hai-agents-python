@@ -18,6 +18,7 @@ from ..types.page_skill import PageSkill
 from ..types.page_skill_revision_record import PageSkillRevisionRecord
 from ..types.skill import Skill
 from .types.list_skill_revisions_request_sort_item import ListSkillRevisionsRequestSortItem
+from .types.list_skills_request_owner import ListSkillsRequestOwner
 from .types.list_skills_request_sort_item import ListSkillsRequestSortItem
 from pydantic import ValidationError
 
@@ -34,6 +35,7 @@ class RawSkillsClient:
         *,
         name: typing.Optional[str] = None,
         search: typing.Optional[str] = None,
+        owner: typing.Optional[ListSkillsRequestOwner] = None,
         page: typing.Optional[int] = None,
         size: typing.Optional[int] = None,
         sort: typing.Optional[
@@ -51,6 +53,9 @@ class RawSkillsClient:
 
         search : typing.Optional[str]
             Case-insensitive match on skill name or description.
+
+        owner : typing.Optional[ListSkillsRequestOwner]
+            ``me``: only what the caller created. ``organization``: everything in the caller's organization. Both leave out the reserved ``h/`` entries. Omitted, the list is unfiltered.
 
         page : typing.Optional[int]
             Page number (1-based)
@@ -75,6 +80,7 @@ class RawSkillsClient:
             params={
                 "name": name,
                 "search": search,
+                "owner": owner,
                 "page": page,
                 "size": size,
                 "sort": sort,
@@ -771,6 +777,7 @@ class AsyncRawSkillsClient:
         *,
         name: typing.Optional[str] = None,
         search: typing.Optional[str] = None,
+        owner: typing.Optional[ListSkillsRequestOwner] = None,
         page: typing.Optional[int] = None,
         size: typing.Optional[int] = None,
         sort: typing.Optional[
@@ -788,6 +795,9 @@ class AsyncRawSkillsClient:
 
         search : typing.Optional[str]
             Case-insensitive match on skill name or description.
+
+        owner : typing.Optional[ListSkillsRequestOwner]
+            ``me``: only what the caller created. ``organization``: everything in the caller's organization. Both leave out the reserved ``h/`` entries. Omitted, the list is unfiltered.
 
         page : typing.Optional[int]
             Page number (1-based)
@@ -812,6 +822,7 @@ class AsyncRawSkillsClient:
             params={
                 "name": name,
                 "search": search,
+                "owner": owner,
                 "page": page,
                 "size": size,
                 "sort": sort,

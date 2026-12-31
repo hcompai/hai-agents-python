@@ -265,6 +265,7 @@ if typing.TYPE_CHECKING:
     from .agents import (
         ListAgentRevisionsRequestSortItem,
         ListAgentsRequestInclude,
+        ListAgentsRequestOwner,
         ListAgentsRequestSortItem,
         PatchAgentEnvironmentsItem,
         PatchAgentReasoningEffort,
@@ -281,6 +282,7 @@ if typing.TYPE_CHECKING:
         CreateEnvironmentRequestBody_Web,
         CreateEnvironmentRequestBody_Workstation,
         ListEnvironmentRevisionsRequestSortItem,
+        ListEnvironmentsRequestOwner,
         ListEnvironmentsRequestSortItem,
         PatchEnvironmentMode,
         PatchEnvironmentMode_Accessibility,
@@ -330,7 +332,7 @@ if typing.TYPE_CHECKING:
         SendSessionToolApprovalsRequestBody_ToolApprovalResponse,
         SendSessionToolResultsRequestBody,
     )
-    from .skills import ListSkillRevisionsRequestSortItem, ListSkillsRequestSortItem
+    from .skills import ListSkillRevisionsRequestSortItem, ListSkillsRequestOwner, ListSkillsRequestSortItem
     from .tools import Tool, as_tools, tool
     from .usage import GetUsageRequestScope, GetUsageResponse
     from .vaults import (
@@ -455,8 +457,10 @@ _dynamic_imports: typing.Dict[str, str] = {
     "JsonValue": ".types",
     "ListAgentRevisionsRequestSortItem": ".agents",
     "ListAgentsRequestInclude": ".agents",
+    "ListAgentsRequestOwner": ".agents",
     "ListAgentsRequestSortItem": ".agents",
     "ListEnvironmentRevisionsRequestSortItem": ".environments",
+    "ListEnvironmentsRequestOwner": ".environments",
     "ListEnvironmentsRequestSortItem": ".environments",
     "ListFilesResponse": ".types",
     "ListMemoriesRequestSortItem": ".memories",
@@ -467,6 +471,7 @@ _dynamic_imports: typing.Dict[str, str] = {
     "ListSessionsRequestSortItem": ".sessions",
     "ListSharedSessionsRequestSortItem": ".sessions",
     "ListSkillRevisionsRequestSortItem": ".skills",
+    "ListSkillsRequestOwner": ".skills",
     "ListSkillsRequestSortItem": ".skills",
     "ListWebhooksRequestSortItem": ".webhooks",
     "LiveViewUrlData": ".types",
@@ -811,8 +816,10 @@ __all__ = [
     "JsonValue",
     "ListAgentRevisionsRequestSortItem",
     "ListAgentsRequestInclude",
+    "ListAgentsRequestOwner",
     "ListAgentsRequestSortItem",
     "ListEnvironmentRevisionsRequestSortItem",
+    "ListEnvironmentsRequestOwner",
     "ListEnvironmentsRequestSortItem",
     "ListFilesResponse",
     "ListMemoriesRequestSortItem",
@@ -823,6 +830,7 @@ __all__ = [
     "ListSessionsRequestSortItem",
     "ListSharedSessionsRequestSortItem",
     "ListSkillRevisionsRequestSortItem",
+    "ListSkillsRequestOwner",
     "ListSkillsRequestSortItem",
     "ListWebhooksRequestSortItem",
     "LiveViewUrlData",

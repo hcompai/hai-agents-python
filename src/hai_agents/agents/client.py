@@ -16,6 +16,7 @@ from ..types.tool_definition import ToolDefinition
 from .raw_client import AsyncRawAgentsClient, RawAgentsClient
 from .types.list_agent_revisions_request_sort_item import ListAgentRevisionsRequestSortItem
 from .types.list_agents_request_include import ListAgentsRequestInclude
+from .types.list_agents_request_owner import ListAgentsRequestOwner
 from .types.list_agents_request_sort_item import ListAgentsRequestSortItem
 from .types.patch_agent_environments_item import PatchAgentEnvironmentsItem
 from .types.patch_agent_reasoning_effort import PatchAgentReasoningEffort
@@ -139,6 +140,7 @@ class AgentsClient:
         agent_name: typing.Optional[str] = None,
         search: typing.Optional[str] = None,
         reserved: typing.Optional[bool] = None,
+        owner: typing.Optional[ListAgentsRequestOwner] = None,
         include: typing.Optional[ListAgentsRequestInclude] = None,
         page: typing.Optional[int] = None,
         size: typing.Optional[int] = None,
@@ -161,8 +163,11 @@ class AgentsClient:
         reserved : typing.Optional[bool]
             ``true``: reserved ``h/`` agents only. ``false``: org agents only.
 
+        owner : typing.Optional[ListAgentsRequestOwner]
+            ``me``: only what the caller created. ``organization``: everything in the caller's organization. Both leave out the reserved ``h/`` entries. Omitted, the list is unfiltered.
+
         include : typing.Optional[ListAgentsRequestInclude]
-            ``revision``: each item is an ``AgentWithRevision``, the spec plus the agent's current ``revision`` number. Omitted, items are plain ``Agent`` specs.
+            ``revision``: each item is an ``AgentWithRevision``, the spec plus the agent's current ``revision`` number, its creator and its dates. Omitted, items are plain ``Agent`` specs.
 
         page : typing.Optional[int]
             Page number (1-based)
@@ -194,6 +199,7 @@ class AgentsClient:
             agent_name=agent_name,
             search=search,
             reserved=reserved,
+            owner=owner,
             include=include,
             page=page,
             size=size,
@@ -826,6 +832,7 @@ class AsyncAgentsClient:
         agent_name: typing.Optional[str] = None,
         search: typing.Optional[str] = None,
         reserved: typing.Optional[bool] = None,
+        owner: typing.Optional[ListAgentsRequestOwner] = None,
         include: typing.Optional[ListAgentsRequestInclude] = None,
         page: typing.Optional[int] = None,
         size: typing.Optional[int] = None,
@@ -848,8 +855,11 @@ class AsyncAgentsClient:
         reserved : typing.Optional[bool]
             ``true``: reserved ``h/`` agents only. ``false``: org agents only.
 
+        owner : typing.Optional[ListAgentsRequestOwner]
+            ``me``: only what the caller created. ``organization``: everything in the caller's organization. Both leave out the reserved ``h/`` entries. Omitted, the list is unfiltered.
+
         include : typing.Optional[ListAgentsRequestInclude]
-            ``revision``: each item is an ``AgentWithRevision``, the spec plus the agent's current ``revision`` number. Omitted, items are plain ``Agent`` specs.
+            ``revision``: each item is an ``AgentWithRevision``, the spec plus the agent's current ``revision`` number, its creator and its dates. Omitted, items are plain ``Agent`` specs.
 
         page : typing.Optional[int]
             Page number (1-based)
@@ -889,6 +899,7 @@ class AsyncAgentsClient:
             agent_name=agent_name,
             search=search,
             reserved=reserved,
+            owner=owner,
             include=include,
             page=page,
             size=size,

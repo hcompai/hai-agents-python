@@ -2,4 +2,6 @@
 
 import typing
 
-ListSkillsRequestSortItem = typing.Union[typing.Literal["created_at", "-created_at", "name", "-name"], typing.Any]
+ListSkillsRequestSortItem = typing.Union[
+    typing.Literal["created_at", "-created_at", "updated_at", "-updated_at", "name", "-name"], typing.Any
+]

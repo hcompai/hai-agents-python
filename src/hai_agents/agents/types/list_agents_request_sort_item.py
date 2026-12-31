@@ -3,5 +3,5 @@
 import typing
 
 ListAgentsRequestSortItem = typing.Union[
-    typing.Literal["created_at", "-created_at", "agent_name", "-agent_name"], typing.Any
+    typing.Literal["created_at", "-created_at", "updated_at", "-updated_at", "agent_name", "-agent_name"], typing.Any
 ]

@@ -22,6 +22,7 @@ from ..types.page_environment_revision_record import PageEnvironmentRevisionReco
 from ..types.workstation_storage import WorkstationStorage
 from .types.create_environment_request_body import CreateEnvironmentRequestBody
 from .types.list_environment_revisions_request_sort_item import ListEnvironmentRevisionsRequestSortItem
+from .types.list_environments_request_owner import ListEnvironmentsRequestOwner
 from .types.list_environments_request_sort_item import ListEnvironmentsRequestSortItem
 from .types.patch_environment_mode import PatchEnvironmentMode
 from .types.update_environment_request_body import UpdateEnvironmentRequestBody
@@ -41,6 +42,7 @@ class RawEnvironmentsClient:
         id: typing.Optional[str] = None,
         kind: typing.Optional[EnvironmentKind] = None,
         search: typing.Optional[str] = None,
+        owner: typing.Optional[ListEnvironmentsRequestOwner] = None,
         page: typing.Optional[int] = None,
         size: typing.Optional[int] = None,
         sort: typing.Optional[
@@ -61,6 +63,9 @@ class RawEnvironmentsClient:
 
         search : typing.Optional[str]
             Case-insensitive match on environment id or description.
+
+        owner : typing.Optional[ListEnvironmentsRequestOwner]
+            ``me``: only what the caller created. ``organization``: everything in the caller's organization. Both leave out the reserved ``h/`` entries. Omitted, the list is unfiltered.
 
         page : typing.Optional[int]
             Page number (1-based)
@@ -86,6 +91,7 @@ class RawEnvironmentsClient:
                 "id": id,
                 "kind": kind,
                 "search": search,
+                "owner": owner,
                 "page": page,
                 "size": size,
                 "sort": sort,
@@ -745,6 +751,7 @@ class AsyncRawEnvironmentsClient:
         id: typing.Optional[str] = None,
         kind: typing.Optional[EnvironmentKind] = None,
         search: typing.Optional[str] = None,
+        owner: typing.Optional[ListEnvironmentsRequestOwner] = None,
         page: typing.Optional[int] = None,
         size: typing.Optional[int] = None,
         sort: typing.Optional[
@@ -765,6 +772,9 @@ class AsyncRawEnvironmentsClient:
 
         search : typing.Optional[str]
             Case-insensitive match on environment id or description.
+
+        owner : typing.Optional[ListEnvironmentsRequestOwner]
+            ``me``: only what the caller created. ``organization``: everything in the caller's organization. Both leave out the reserved ``h/`` entries. Omitted, the list is unfiltered.
 
         page : typing.Optional[int]
             Page number (1-based)
@@ -790,6 +800,7 @@ class AsyncRawEnvironmentsClient:
                 "id": id,
                 "kind": kind,
                 "search": search,
+                "owner": owner,
                 "page": page,
                 "size": size,
                 "sort": sort,
